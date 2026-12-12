@@ -1,6 +1,8 @@
 # Homelab-Panel
 
-Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler verwalten und steuern, Inventar ansehen, Karte mit Orten, Bestenliste, Events, Welt und alle Spielregeln einstellen, Chat, Live-Konsole, Logs durchsuchen, Dateien verwalten, Starten/Stoppen/Neustarten mit Countdown, täglicher Neustart, Server-Einstellungen, Backups machen und zurückspielen, Welt oder Spieler zurücksetzen.
+Eine Oberfläche für das ganze Homelab. Die Startseite ist ein Haus, jedes Zimmer ein Dienst: Minecraft, Werbeblocker (AdGuard Home), Mini-PC, Programme (Docker), Adressen (Nginx Proxy Manager) und Vaultwarden. Licht an heißt: läuft.
+
+Unter `/minecraft` liegt die Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler verwalten und steuern, Inventar ansehen, Karte mit Orten, Bestenliste, Events, Welt und alle Spielregeln einstellen, Chat, Live-Konsole, Logs durchsuchen, Dateien verwalten, Starten/Stoppen/Neustarten mit Countdown, täglicher Neustart, Server-Einstellungen, Backups machen und zurückspielen, Welt oder Spieler zurücksetzen.
 
 ## Einrichten
 
@@ -16,7 +18,17 @@ Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`):
 1. **Stacks → Add stack**, Name: `panel`
 2. **Web editor**: Inhalt von [compose.yaml](compose.yaml) einfügen
 3. **Environment variables → Add an environment variable**: `RCON_PASSWORD`, Wert aus Vaultwarden („Minecraft RCON“)
-4. **Deploy the stack**
+4. Für Werbeblocker und Adressen die Werte aus der Tabelle unten eintragen. Ohne sie steht in diesen Zimmern „Noch nicht verbunden“, der Rest geht trotzdem.
+5. **Deploy the stack**
+
+| Variable | Wert |
+|---|---|
+| `ADGUARD_URL` | Adresse von AdGuard Home mit IP und Port, zum Beispiel `http://192.168.1.20:3000` |
+| `ADGUARD_USER`, `ADGUARD_PASSWORD` | deine Anmeldung bei AdGuard Home |
+| `NPM_URL` | Adresse vom Nginx Proxy Manager, zum Beispiel `http://192.168.1.20:81` |
+| `NPM_USER`, `NPM_PASSWORD` | ein eigener Nutzer nur für das Panel, siehe unten |
+
+**Nutzer im Nginx Proxy Manager anlegen**: **Users → Add User**, kein Administrator, ohne zweiten Faktor. Bei den Rechten **Item Visibility: All Items** und **Proxy Hosts: Manage**, alles andere auf **Hidden**. Das Passwort in Vaultwarden speichern.
 
 ### 3. Adresse (AdGuard Home)
 **Filter → DNS-Umschreibungen → Hinzufügen**: `panel.home.arpa` → IP des Docker-Hosts. Nicht nötig, wenn es schon einen Eintrag `*.home.arpa` gibt.
@@ -45,6 +57,11 @@ Portainer → **Stacks → panel → Editor → Update the stack**, dabei **Re-p
 Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 
 ## Gut zu wissen
+- **Werbeblocker**: Die Pause dauert 10 Minuten und endet von selbst. „Sperren“ und „Freigeben“ ändern die eigenen Filterregeln in AdGuard Home, andere Regeln dort bleiben.
+- **Programme**: AdGuard Home, Nginx Proxy Manager und Portainer lassen sich nur neu starten, nicht stoppen, sonst käme man nicht mehr ins Panel. Minecraft und sein Backup bedienst du im Zimmer „Minecraft“.
+- **Adressen**: Eine neue Adresse übernimmt Zertifikat und Zugriffsliste einer vorhandenen mit derselben Endung. Löschen geht nur im Nginx Proxy Manager.
+- **Passwörter**: Das Panel zeigt nur, ob Vaultwarden läuft. An den Inhalt kommt es nicht heran.
+- **Mini-PC**: Die Festplatte ist die des Docker-Hosts (bei Proxmox die Bootdisk des Containers).
 - **Backup jetzt** startet den Container `minecraft-backup` neu, der dann sofort sichert. Der Abstand bis zum nächsten automatischen Backup beginnt damit von vorn.
 - Namen, die im Minecraft-Stack unter `WHITELIST` oder `OPS` stehen, kommen nach jedem Neustart zurück. Dauerhaft entfernen geht nur dort.
 - **Karte**: zeichnet das Panel selbst aus den gespeicherten Weltdateien, ohne Zusatzprogramm und ohne fremde Server. Sie zeigt nur Gebiete, in denen schon jemand war, und Neues erst, wenn Minecraft gespeichert hat.
@@ -68,7 +85,8 @@ Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
 3. **Stacks → panel → Update the stack**, dann weiter mit Schritt 5
 
 ## Sicherheit
-- Der Socket-Proxy erlaubt nur Status, Logs und Start/Stopp/Neustart des Containers `minecraft` und den Neustart von `minecraft-backup`. Das wird bei jedem Build geprüft.
+- Der Socket-Proxy erlaubt nur die Liste aller Container, Start/Stopp/Neustart und bei `minecraft` auch Status und Logs. Löschen, Anlegen und Befehle ausführen geht nicht. Das wird bei jedem Build geprüft.
+- Wer sich im Panel anmelden kann, kann alle verbundenen Dienste bedienen. Die Zugangsdaten für AdGuard Home und Nginx Proxy Manager stehen nur als Umgebungsvariablen im Stack und kommen nie in den Browser.
 - Das Passwort liegt nur als scrypt-Hash im Volume. Nach 5 Fehlversuchen ist die Anmeldung eine Minute gesperrt.
 - Das Panel darf in den Ordner `data` schreiben, sonst nirgends auf dem Host. Der Reiter „Dateien“ kommt aus diesem Ordner nicht heraus und folgt keinen Verknüpfungen. Wer das Panel-Passwort kennt, kann dort aber Dateien ändern, löschen und hochladen. Beim Auspacken landet nur der Ordner `world`, Archive mit Pfaden nach außen oder Verknüpfungen in der Welt lehnt es ab.
 - RCON bleibt im Docker-Netz. Wer sich anmelden kann, kann in der Konsole alles, was ein Operator kann.

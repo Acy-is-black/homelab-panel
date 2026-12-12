@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0c2f3a">
+  <title>Mein Homelab</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/home.css">
+  <script type="module" src="/home.js"></script>
+</head>
+<body>
+  <main>
+    <div class="top" role="status"><h1 id="title">Einen Moment …</h1><p id="sub"></p></div>
+    <section class="house" aria-label="Deine Dienste">
+      <svg class="roof" viewBox="0 0 600 120" aria-hidden="true">
+        <path d="M430 10h44v80h-44z" fill="#8f3d2e"/><path d="M424 4h56v14h-56z" fill="#642519"/>
+        <path d="M300 8 596 112q4 8-6 8H10q-10 0-6-8z" fill="#243f49"/><path d="M300 8 596 112q4 8-6 8H300z" fill="#17303a"/>
+        <circle cx="300" cy="76" r="22" fill="#ffd27a"/><path d="M300 54v44M278 76h44" stroke="#243f49" stroke-width="5"/>
+      </svg>
+      <form id="login" class="door" hidden>
+        <p id="login-hint" hidden>Lege dein Passwort fest (mindestens 12 Zeichen). Den Einmal-Code findest du in Portainer unter Containers → panel → Logs.</p>
+        <label id="code-field" hidden>Einmal-Code <input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+        <label>Passwort <input name="password" type="password" required autocomplete="current-password"></label>
+        <button id="login-button" class="go">Anmelden</button>
+        <p id="login-error" role="alert"></p>
+      </form>
+      <div class="rooms" id="rooms" hidden>
+        <button class="room" data-room="mc">
+          <svg viewBox="0 0 150 100" aria-hidden="true"><path d="M10 38 45 22l35 16-35 16z" fill="#7cc24a"/><path d="M10 38v40l35 18V54z" fill="#8a5a35"/><path d="M80 38v40L45 96V54z" fill="#69421f"/><path d="M10 38v10l10 5v6l10 5v-7l15 7V54zM80 38v12l-12 5v7l-10 5v-7l-13 4V54z" fill="#559a2c"/><path d="M100 96V62h30v34z" fill="#3b7d9c"/><path d="M102 36h26v26h-26z" fill="#c98f6b"/><path d="M102 36h26v9h-26z" fill="#4a2c17"/><path d="M106 49h5v5h-5zM119 49h5v5h-5z" fill="#26336e"/></svg>
+          <span>Minecraft<small>Lade …</small></span>
+        </button>
+        <button class="room" data-room="ads">
+          <svg viewBox="0 0 84 72" aria-hidden="true"><path d="M42 4 70 14v22c0 17-12 27-28 33C26 63 14 53 14 36V14z" fill="#2f8a55"/><path d="M42 4 70 14v22c0 17-12 27-28 33z" fill="#206b40"/><path d="m28 36 10 10 20-22" fill="none" stroke="#fff" stroke-width="7"/></svg>
+          <span>Werbeblocker<small>Lade …</small></span>
+        </button>
+        <button class="room" data-room="pc">
+          <svg viewBox="0 0 84 72" aria-hidden="true"><path d="M8 28h68v34H8z" fill="#33434b"/><path d="M8 28 18 18h48l10 10z" fill="#52656e"/><circle cx="20" cy="45" r="5" fill="#9ff0c0"/><path d="M34 40h32M34 50h32" stroke="#18252b" stroke-width="4"/></svg>
+          <span>Mini-PC<small>Lade …</small></span>
+        </button>
+        <button class="room" data-room="programs">
+          <svg viewBox="0 0 84 72" aria-hidden="true"><path d="M6 44h34v22H6z" fill="#c2452d"/><path d="M44 44h34v22H44z" fill="#22789b"/><path d="M25 18h34v22H25z" fill="#2f8a55"/><path d="M14 48v14M23 48v14M32 48v14M52 48v14M61 48v14M70 48v14M33 22v14M42 22v14M51 22v14" stroke="#0004" stroke-width="3"/></svg>
+          <span>Programme<small>Lade …</small></span>
+        </button>
+        <button class="room" data-room="addresses">
+          <svg viewBox="0 0 84 72" aria-hidden="true"><path d="M39 6h7v62h-7z" fill="#69421f"/><path d="M20 12h46l12 10-12 10H20z" fill="#22789b"/><path d="M64 38H22L10 47l12 9h42z" fill="#c2452d"/></svg>
+          <span>Adressen<small>Lade …</small></span>
+        </button>
+        <button class="room" data-room="vault">
+          <svg viewBox="0 0 84 72" aria-hidden="true"><path d="M12 8h60v54H12z" fill="#52656e"/><path d="M19 15h46v40H19z" fill="#33434b"/><circle cx="42" cy="35" r="13" fill="#c5dcdc"/><path d="M42 22v26M29 35h26" stroke="#33434b" stroke-width="4"/><path d="M18 62h10v6H18zM56 62h10v6H56z" fill="#18252b"/></svg>
+          <span>Passwörter<small>Lade …</small></span>
+        </button>
+      </div>
+    </section>
+    <section id="quick" class="quick" aria-label="Schnell erledigt" hidden>
+      <button id="q-ads" hidden></button>
+      <button id="q-mc" hidden></button>
+    </section>
+  </main>
+  <footer><button id="logout" hidden>Abmelden</button></footer>
+  <dialog id="sheet" aria-labelledby="name">
+    <div class="bar"><h2 id="name"></h2><button id="close">Schließen</button></div>
+    <div id="body"></div>
+    <p id="say" role="status"></p>
+  </dialog>
+</body>
+</html>

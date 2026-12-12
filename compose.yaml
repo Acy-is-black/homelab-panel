@@ -1,5 +1,6 @@
 # Portainer: Stacks → Add stack → Name "panel" → Web editor
 # Unten bei "Environment variables": RCON_PASSWORD = Wert aus Vaultwarden ("Minecraft RCON")
+# Für Werbeblocker und Adressen dort auch die Werte ADGUARD_… und NPM_…, siehe README. Ohne sie bleiben diese Zimmer aus.
 services:
   panel:
     image: ghcr.io/acy-is-black/homelab-panel:latest
@@ -11,6 +12,12 @@ services:
     environment:
       TZ: "Europe/Berlin"
       RCON_PASSWORD: "${RCON_PASSWORD}"
+      ADGUARD_URL: "${ADGUARD_URL:-}"
+      ADGUARD_USER: "${ADGUARD_USER:-}"
+      ADGUARD_PASSWORD: "${ADGUARD_PASSWORD:-}"
+      NPM_URL: "${NPM_URL:-}"
+      NPM_USER: "${NPM_USER:-}"
+      NPM_PASSWORD: "${NPM_PASSWORD:-}"
     volumes:
       - panel-data:/data
       - /opt/stacks/minecraft/data:/minecraft/data         # schreibbar: Backup zurückspielen, Resets, Server-Einstellungen
@@ -21,8 +28,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
 
-  # Lässt nur Status, Logs und Start/Stopp/Neustart des Containers "minecraft" durch
-  # und den Neustart von "minecraft-backup", der ein Backup auslöst.
+  # Lässt nur durch: die Liste aller Container, Starten/Stoppen/Neustarten
+  # und Status und Logs von "minecraft". Löschen, Anlegen oder Befehle ausführen geht nicht.
   socket-proxy:
     image: wollomatic/socket-proxy:1.14.0
     container_name: panel-socket-proxy
@@ -32,8 +39,8 @@ services:
       - '-listenip=0.0.0.0'
       - '-allowfrom=panel'
       - '-allowGET=/containers/minecraft/(json|stats|logs)'
-      - '-allowPOST=/containers/minecraft/(start|stop|restart)'
-      - '-allowPOST=/containers/minecraft-backup/restart'
+      - '-allowGET=/containers/json'
+      - '-allowPOST=/containers/[a-zA-Z0-9][a-zA-Z0-9_.-]*/(start|stop|restart)'
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [docker-api]

@@ -1,0 +1,85 @@
+:root { color-scheme: dark; --ink: #fff6e6; --soft: #c5dcdc; --night: #0c2f3a; --lit: #ffd27a; --dark: #1b2a30; --red: #ff6a55; --mint: #9ff0c0; font: 17px/1.45 "Trebuchet MS", "Segoe UI", system-ui, sans-serif; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; background: var(--night) linear-gradient(#0c2f3a, #1d6470 55%, #e79a62 100%) no-repeat; color: var(--ink); overflow-x: clip; }
+h1, h2, p { margin: 0; }
+button { font: inherit; font-weight: 700; color: inherit; border: 0; cursor: pointer; min-height: 52px; padding: .6rem 1.2rem; border-radius: 14px; background: #ffffff26; }
+button:hover { filter: brightness(1.1); }
+button:disabled { opacity: .55; cursor: default; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+button.go { background: var(--mint); color: #08301d; }
+button.stop { background: #b3301f; color: #fff; }
+
+main { flex: 1; width: min(100%, 1180px); margin: auto; padding: 2rem clamp(16px, 4vw, 48px) 0; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-areas: "top house" "quick house"; grid-template-rows: 1fr 1.3fr; gap: 1.5rem clamp(24px, 5vw, 72px); }
+.top { grid-area: top; align-self: end; }
+h1 { font-size: clamp(2.3rem, 5vw, 3.4rem); line-height: 1.05; text-wrap: balance; }
+.top p { margin-top: .7rem; color: var(--soft); font-size: 1.1rem; }
+.quick { grid-area: quick; display: grid; gap: .7rem; align-content: start; max-width: 24rem; }
+.door { margin: 0 5%; padding: 1.6rem clamp(1rem, 6%, 3rem); display: grid; gap: 1rem; background: #8f3d2e; }
+.door button { width: 100%; }
+.door p:empty { display: none; }
+label { display: grid; gap: .3rem; font-weight: 700; }
+input { font: inherit; width: 100%; min-height: 52px; padding: 0 1rem; border: 2px solid #7fa3a8; border-radius: 14px; background: #061a20; color: var(--ink); }
+input:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+::placeholder { color: #9db8b9; opacity: 1; }
+.quick button { text-align: left; min-height: 64px; background: #07232ccc; }
+
+.house { grid-area: house; align-self: end; }
+.roof { display: block; width: 100%; }
+.rooms { margin: 0 5%; padding: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: #8f3d2e; }
+.room { position: relative; display: grid; grid-template-rows: 1fr auto; justify-items: start; min-height: 150px; padding: .8rem; border-radius: 4px; text-align: left; line-height: 1.25; color: #33200c; background: radial-gradient(circle at 70% 0, #fff0c2, var(--lit) 75%); box-shadow: inset 0 -8px 0 #a9672d; overflow: hidden; }
+.room:is(:first-child, :last-child) { grid-column: 1 / -1; }
+.room:first-child { min-height: 170px; }
+.room svg { justify-self: end; width: 84px; height: 72px; }
+.room:first-child svg { width: 150px; height: 100px; }
+.room small { display: block; font-size: .9rem; font-weight: 400; }
+.room[data-light=off] { background: var(--dark); color: #d4e0e2; box-shadow: inset 0 -8px 0 #101b20; }
+.room[data-light=off] svg { opacity: .35; }
+.room[data-light=busy] { animation: flicker 1s steps(2) infinite; }
+.room[data-light=bad] { background: #6d1710; color: #fff; box-shadow: inset 0 -8px 0 #3f0b07, inset 0 0 0 4px var(--red); }
+@keyframes flicker { 50% { filter: brightness(.75); } }
+footer { min-height: 96px; background: #2c4a2a; box-shadow: inset 0 10px 0 #4c7a3d; padding: 1.8rem clamp(16px, 4vw, 48px) 1.2rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6rem 1.2rem; font-size: .95rem; }
+footer button { min-height: 44px; }
+
+dialog { width: min(100% - 32px, 30rem); max-height: 88dvh; padding: 1.5rem; border: 0; border-radius: 22px; background: #0b2730; color: var(--ink); }
+dialog::backdrop { background: #04141ac0; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .6rem; }
+h2 { font-size: 1.6rem; line-height: 1.1; }
+#body { display: grid; gap: 1rem; }
+#body > p { color: var(--soft); }
+#body > button { width: 100%; }
+.fact { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; }
+.fact progress { grid-column: 1 / -1; appearance: none; width: 100%; height: 14px; border: 0; border-radius: 7px; background: #ffffff22; overflow: hidden; }
+.fact progress::-webkit-progress-bar { background: none; }
+.fact progress::-webkit-progress-value { background: var(--lit); }
+.fact progress::-moz-progress-bar { background: var(--lit); }
+.fact.bad progress::-webkit-progress-value { background: var(--red); }
+.fact.bad progress::-moz-progress-bar { background: var(--red); }
+#say { margin-top: 1rem; color: var(--mint); font-weight: 700; }
+#say.bad { color: #ffab9d; }
+#say:empty { display: none; }
+a { color: var(--mint); }
+a.button { display: grid; place-items: center; min-height: 52px; padding: .6rem 1.2rem; border-radius: 14px; background: #ffffff26; color: inherit; font-weight: 700; text-decoration: none; text-align: center; }
+a.go { background: var(--mint); color: #08301d; }
+a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+h3 { margin: .6rem 0 -.4rem; font-size: 1.1rem; }
+#body ul { list-style: none; margin: 0; padding: 0; }
+#body li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .7rem 0; border-top: 1px solid #ffffff2e; }
+#body li > div { flex: 1 1 9rem; overflow-wrap: anywhere; line-height: 1.3; }
+#body li:has(button + button) > div { flex-basis: 100%; }
+#body li:has(button + button) button { flex: 1; }
+#body li small { display: block; color: var(--soft); font-size: .9rem; }
+#body li small.bad { color: #ffab9d; }
+#body li button { min-height: 44px; padding: .4rem .9rem; }
+#body form { display: grid; gap: .7rem; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.pair.target { grid-template-columns: 2fr 1fr; }
+@media (max-width: 760px) {
+  main { grid-template: "top" "house" "quick" / minmax(0, 1fr); padding-top: 1.4rem; gap: 1rem; }
+  .house { margin-inline: -6px; }
+  .quick { max-width: none; padding-bottom: 1.4rem; }
+  .rooms { margin: 0 3%; }
+  .room { min-height: 136px; }
+  dialog { width: 100%; max-width: none; margin: auto 0 0; border-radius: 22px 22px 0 0; padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }

@@ -3,11 +3,15 @@ import { createServer } from 'node:http';
 import { text } from 'node:stream/consumers';
 import { createAuth } from './auth.js';
 import { UserError } from './errors.js';
+import { createHome } from './modules/home.js';
 import { createMinecraft } from './modules/minecraft.js';
 
 const asset = (file, type) => ({ type, body: readFileSync(new URL(`../public/${file}`, import.meta.url)) });
 const assets = {
-  '/': asset('index.html', 'text/html; charset=utf-8'),
+  '/': asset('home.html', 'text/html; charset=utf-8'),
+  '/home.js': asset('home.js', 'text/javascript; charset=utf-8'),
+  '/home.css': asset('home.css', 'text/css; charset=utf-8'),
+  '/minecraft': asset('index.html', 'text/html; charset=utf-8'),
   '/app.js': asset('app.js', 'text/javascript; charset=utf-8'),
   '/blocks.js': asset('blocks.js', 'text/javascript; charset=utf-8'),
   '/chat.js': asset('chat.js', 'text/javascript; charset=utf-8'),
@@ -87,7 +91,8 @@ export function createPanel({ dataDir, modules }) {
 }
 
 if (import.meta.main) {
-  const { RCON_PASSWORD } = process.env;
+  const { RCON_PASSWORD, ADGUARD_URL, ADGUARD_USER, ADGUARD_PASSWORD, NPM_URL, NPM_USER, NPM_PASSWORD } = process.env;
+  const dockerUrl = 'http://panel-socket-proxy:2375';
   if (!RCON_PASSWORD) {
     console.error('RCON_PASSWORD fehlt. Trage die Variable im Portainer-Stack ein.');
     process.exit(1);
@@ -105,7 +110,13 @@ if (import.meta.main) {
         dataDir: '/minecraft/data',
         backupDir: '/minecraft/backups',
         stateDir: '/data',
-        dockerUrl: 'http://panel-socket-proxy:2375',
+        dockerUrl,
+      }),
+      home: createHome({
+        dockerUrl,
+        dataDir: '/data',
+        adguard: { url: ADGUARD_URL, user: ADGUARD_USER, password: ADGUARD_PASSWORD },
+        npm: { url: NPM_URL, user: NPM_USER, password: NPM_PASSWORD },
       }),
     },
   });

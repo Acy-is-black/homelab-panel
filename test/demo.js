@@ -2,9 +2,11 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHome } from '../src/modules/home.js';
 import { createMinecraft } from '../src/modules/minecraft.js';
 import { createPanel } from '../src/server.js';
 import { startFakes } from './fakes.js';
+import { startHomeFakes } from './home-fakes.js';
 
 // Uhrzeit wie auf dem echten Server, auch wenn der PC anders eingestellt ist.
 process.env.TZ = 'Europe/Berlin';
@@ -14,6 +16,9 @@ writeFileSync(join(config.dataDir, 'logs', 'latest.log'), Array.from({ length: 3
 const dataDir = mkdtempSync(join(tmpdir(), 'panel-demo-'));
 const { server } = createPanel({
   dataDir,
-  modules: { minecraft: createMinecraft({ ...config, rconPassword: 'demo', stateDir: dataDir }) },
+  modules: {
+    minecraft: createMinecraft({ ...config, rconPassword: 'demo', stateDir: dataDir }),
+    home: createHome({ dataDir, ...(await startHomeFakes()).config }),
+  },
 });
 server.listen(8080, '127.0.0.1', () => console.log('Demo: http://localhost:8080'));
