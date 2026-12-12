@@ -320,4 +320,14 @@ assert.ok(inBackups.includes('./world/level.dat') && !inBackups.includes('vorher
 for (const { name } of kept) await post('minecraft/old', { name, confirm: 'Löschen' });
 assert.doesNotMatch(inContainer('ls -a /data'), /vorher-|panel-|\.paused/);
 
+// Mit OVERRIDE_SERVER_PROPERTIES: "false" gehören alle Einstellungen dem Panel, RCON und Whitelist bleiben.
+execSync('docker compose -p minecraft -f test/live/minecraft.yaml up -d mc', { env: { ...process.env, OVERRIDE: 'false' } });
+await until('neuer Container läuft', (s) => s.state === 'online' && !s.problems.length);
+assert.ok((await get('minecraft/settings')).every(({ fixed }) => fixed === null));
+await post('minecraft/settings', { values: { motd: '§aVom Panel', 'max-players': 9 } });
+await post('minecraft/action', { name: 'restart' });
+await until('Beschreibung kommt vom Panel', (s) => !s.busy && s.state === 'online' && !s.problems.length && s.game.motd === 'Vom Panel' && s.game.max === 9);
+assert.match(inContainer('cat /data/server.properties'), /^white-list=true$/m);
+assert.ok((await status()).whitelist.includes('Notch'));
+
 process.exit(0);

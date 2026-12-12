@@ -56,7 +56,7 @@ Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 - **Vor jedem Zurückspielen und Zurücksetzen** macht das Panel ein Backup und prüft es. Klappt danach etwas nicht, kommt der alte Stand zurück, auch wenn das Panel mittendrin ausgeht. War der Server gestoppt, bleibt er es.
 - **Alte Welten**: Was ersetzt wurde, bleibt als `vorher-….tmp` im Ordner `data`, bis du es unter „Zurücksetzen“ löschst. Es belegt Speicherplatz, steht aber nicht in den Backups (solange `EXCLUDES` im Backup-Container auf dem Standard steht).
 - **Nur Backups mit der Endung `.tar.gz`** lassen sich zurückspielen, und nur wenn der Weltordner `world` heißt.
-- **Einstellungen** gelten nach dem nächsten Neustart. Was im Minecraft-Stack steht (zum Beispiel `MOTD` oder `MAX_PLAYERS`), überschreibt Minecraft bei jedem Start. Das Panel zeigt diese Felder gesperrt an.
+- **Einstellungen** gelten nach dem nächsten Neustart. Was im Minecraft-Stack steht (zum Beispiel `MOTD` oder `MAX_PLAYERS`), überschreibt Minecraft bei jedem Start. Das Panel zeigt diese Felder gesperrt an. Mit `OVERRIDE_SERVER_PROPERTIES: "false"` im Minecraft-Stack sind alle Felder frei. Dann wirken aber auch spätere Änderungen an `MOTD`, `RCON_PASSWORD` und ähnlichen Zeilen im Stack nicht mehr auf Minecraft.
 
 ## Passwort vergessen
 Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:

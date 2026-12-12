@@ -473,16 +473,20 @@ function settingRow({ id, label, hint, env, min, max, text, empty, options, togg
   else input.value = value ?? '';
   input.name = id;
   input.disabled = Boolean(fixed);
-  if (fixed || hint) name.append(element('small', fixed ? `Steht im Minecraft-Stack unter ${fixed} und lässt sich nur dort ändern.` : hint));
+  if (fixed || hint) name.append(element('small', fixed ? `Steht im Minecraft-Stack unter ${fixed}.` : hint));
   row.append(...(toggle ? [input, name] : [name, input]));
   return row;
+}
+function renderSettings() {
+  $('settings').replaceChildren(...settings.map(settingRow));
+  $('settings-locked').hidden = !settings.some(({ fixed }) => fixed);
 }
 async function loadSettings() {
   // Nicht überschreiben, was gerade eingetippt wird.
   if (settings.some((setting) => !setting.fixed && settingValue(setting) !== (setting.value ?? ''))) return;
   try {
     settings = await api('minecraft/settings');
-    $('settings').replaceChildren(...settings.map(settingRow));
+    renderSettings();
     $('settings-save').hidden = false;
   } catch (err) {
     $('settings-save').hidden = !settings.length;
@@ -494,7 +498,7 @@ $('settings-form').addEventListener('submit', async (event) => {
   const values = Object.fromEntries(settings.filter((setting) => !setting.fixed && settingValue(setting) !== (setting.value ?? '')).map((setting) => [setting.id, settingValue(setting)]));
   try {
     settings = await api('minecraft/settings', { values });
-    $('settings').replaceChildren(...settings.map(settingRow));
+    renderSettings();
     $('settings-result').textContent = status.state === 'offline' ? 'Gespeichert. Gilt ab dem nächsten Start.' : 'Gespeichert. Gilt, sobald du den Server neu startest.';
   } catch (err) {
     $('settings-result').textContent = err.message;

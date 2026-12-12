@@ -15,7 +15,8 @@ services:
       UID: "1000"
       GID: "1000"
       MEMORY: "2G"
-      MOTD: "Testserver"   # Diese Einstellung darf das Panel nicht ändern
+      MOTD: "Testserver"   # Gesperrt im Panel, solange die nächste Zeile nicht "false" ist
+      OVERRIDE_SERVER_PROPERTIES: "${OVERRIDE:-true}"
       ENABLE_WHITELIST: "TRUE"
       ENFORCE_WHITELIST: "TRUE"
       WHITELIST: "Notch"
