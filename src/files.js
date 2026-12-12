@@ -75,7 +75,9 @@ export function createFiles({ dataDir, secret, level, idle, free = freeSpace }) 
     const names = path ? path.split('/').map(checkName) : [];
     const root = await realpath(dataDir), target = join(root, ...names);
     const missing = (err) => {
-      if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(err.code)) return null;
+      if (err.code === 'ENOENT') return null;
+      // Ein Teil des Wegs ist eine Datei.
+      if (['ENOTDIR', 'ELOOP'].includes(err.code)) throw new UserError(404, 'Das gibt es hier nicht.');
       throw err;
     };
     const info = await lstat(target).catch(missing);
