@@ -323,10 +323,10 @@ test('Chat aus dem Log: nur Nachrichten, Beitritte, Erfolge und Tode', () => {
   assert.equal(read('[Not Secure] <Steve> Alex left the game'), 'say|Steve|Alex left the game');
   assert.equal(read('[Not Secure] [Rcon] Hallo'), 'server|Server|Hallo');
   assert.equal(read('Steve joined the game'), 'joined|Steve|ist da');
-  assert.equal(read('Steve left the game'), 'left|Steve|ist gegangen');
-  assert.equal(read('Steve has made the advancement [Stone Age]'), 'advancement|Steve|hat einen Erfolg: Stone Age');
-  assert.equal(read('Steve fell from a high place'), 'death|Steve|fell from a high place');
+  assert.equal(read('System chat: Steve left the game'), 'left|Steve|ist gegangen');
+  assert.equal(read('System chat: Steve has made the advancement [Stone Age]'), 'advancement|Steve|hat einen Erfolg: Stone Age');
+  assert.equal(read('System chat: Steve fell from a high place'), 'death|Steve|fell from a high place');
   assert.equal(read('Steve drowned'), 'death|Steve|drowned');
-  for (const line of ['Steve[/1.2.3.4:5] logged in with entity id 1 at (0, 0, 0)', 'Steve lost connection: Disconnected', 'Steve moved too quickly! 1,2,3', '[Rcon: Set the weather to clear]',
+  for (const line of ['Steve[/1.2.3.4:5] logged in with entity id 1 at (0, 0, 0)', 'Steve lost connection: Disconnected', 'Steve moved too quickly! 1,2,3', 'System chat: [Rcon: Set the weather to clear]',
     "Villager Villager['Villager'/12, l='world'] died, message: 'Villager was slain by Zombie'", 'Saving the game', 'UUID of player Steve is x']) assert.equal(read(line), null, line);
 });

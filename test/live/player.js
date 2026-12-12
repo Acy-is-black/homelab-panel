@@ -66,7 +66,6 @@ export async function join(name) {
       } else {
         if (id === 33) console.log(`${name} getrennt: ${body}`);
         if (id === 46) send(28, body);
-        if (id === 74) send(0, varint(readVarint(body).value));
         if (id === 51) { send(44); resolve({ say, respawn: () => send(12, varint(0)), leave: () => socket.end(), saw: (text) => seen.includes(text) }); }
         if (body.length < 2000) seen += body.toString();
       }

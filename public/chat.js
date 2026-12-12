@@ -1,5 +1,5 @@
 // Macht aus einer Log-Zeile eine Chat-Zeile, oder null, wenn sie nicht in den Chat gehört.
-const LINE = /^\[([\d:]+)\] \[[^\]]*\]: (?:\[Not Secure\] )?(.*)$/;
+const LINE = /^\[([\d:]+)\] \[[^\]]*\]: (?:System chat: |\[Not Secure\] )?(.*)$/;
 const DEATH = /^(\w{1,16}) ((?:was|drowned|died|blew up|hit the ground|experienced kinetic|froze|discovered the floor|went up|went off|walked into|suffocated|tried to swim|burned|fell|didn't want to live|left the confines|starved|withered|showed) ?.*)$/;
 
 export function chatEvent(line) {
