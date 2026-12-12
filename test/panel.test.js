@@ -78,6 +78,38 @@ test('nur erlaubte Aktionen und Pfade', async () => {
   assert.equal((await get('minecraft/nix')).status, 404);
 });
 
+test('Spieler verwalten: Listen aus Dateien, Änderung per Befehl, nur gültige Namen', async () => {
+  const status = async () => (await get('minecraft/status')).json();
+  let s = await status();
+  assert.deepEqual([s.whitelist, s.ops, s.banned], [['Alex_01', 'Steve'], ['Steve'], []]);
+  for (const [name, action] of [['Neu', 'whitelist-add'], ['Alex_01', 'op'], ['Steve', 'deop'], ['Boese', 'ban']]) {
+    assert.equal((await post('minecraft/player', { name, action })).status, 200);
+  }
+  s = await status();
+  assert.deepEqual([s.whitelist, s.ops, s.banned], [['Alex_01', 'Steve', 'Neu'], ['Alex_01'], ['Boese']]);
+  for (const name of ['@a', 'a b', 'a\nop x', '', 'x'.repeat(17), null, ['Steve']]) {
+    const before = fakes.world.commands.length;
+    const res = await post('minecraft/player', { name, action: 'kick' });
+    if (res.status === 200) assert.fail(`Name ${JSON.stringify(name)} wurde angenommen`);
+    assert.equal(fakes.world.commands.length, before);
+  }
+  assert.equal((await post('minecraft/player', { name: 'Steve', action: 'constructor' })).status, 400);
+});
+
+test('Backups: Liste, auslösen, kein zweites währenddessen', async () => {
+  let { backups } = await (await get('minecraft/status')).json();
+  assert.deepEqual(backups.files.map((f) => f.name), ['world-neu.tar.gz', 'world-alt.tar.gz']);
+  assert.equal(backups.running, false);
+  const double = await Promise.all([post('minecraft/backup', {}), post('minecraft/backup', {})]);
+  assert.deepEqual(double.map((r) => r.status).sort(), [200, 409]);
+  await new Promise((r) => setTimeout(r, 200));
+  ({ backups } = await (await get('minecraft/status')).json());
+  assert.equal(backups.files[0].name, 'world-jetzt.tar.gz');
+  assert.equal(backups.running, true, 'frische Datei gilt noch als in Arbeit');
+  assert.equal((await post('minecraft/backup', {})).status, 409);
+  assert.equal(fakes.world.requests.filter((r) => r.includes('minecraft-backup')).length, 1);
+});
+
 test('Logs kommen live, ohne Farbcodes, und werden beim Schließen beendet', async () => {
   const abort = new AbortController();
   const res = await fetch(`${base}/api/minecraft/logs`, { headers: { cookie }, signal: abort.signal });

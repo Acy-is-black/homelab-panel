@@ -1,0 +1,39 @@
+# Wie der echte Minecraft-Stack, nur kleiner. Für den Workflow "Echter Server".
+services:
+  mc:
+    image: itzg/minecraft-server:latest
+    container_name: minecraft
+    restart: unless-stopped
+    stop_grace_period: 90s
+    tty: true
+    stdin_open: true
+    environment:
+      EULA: "TRUE"
+      TYPE: "VANILLA"
+      VERSION: "${MC_VERSION}"
+      UID: "1000"
+      GID: "1000"
+      MEMORY: "2G"
+      ENABLE_WHITELIST: "TRUE"
+      ENFORCE_WHITELIST: "TRUE"
+      WHITELIST: "Notch"
+      OPS: "Notch"
+      ENABLE_RCON: "TRUE"
+      RCON_PASSWORD: "${RCON_PASSWORD}"
+    volumes:
+      - /opt/stacks/minecraft/data:/data
+  backup:
+    image: itzg/mc-backup:latest
+    container_name: minecraft-backup
+    restart: unless-stopped
+    depends_on: [mc]
+    environment:
+      RCON_HOST: "mc"
+      RCON_PASSWORD: "${RCON_PASSWORD}"
+      BACKUP_INTERVAL: "12h"
+      INITIAL_DELAY: "10s"
+      PRUNE_BACKUPS_DAYS: "14"
+      PAUSE_IF_NO_PLAYERS: "true"
+    volumes:
+      - /opt/stacks/minecraft/data:/data:ro
+      - /opt/stacks/minecraft/backups:/backups

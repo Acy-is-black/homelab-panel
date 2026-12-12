@@ -13,13 +13,16 @@ services:
       RCON_PASSWORD: "${RCON_PASSWORD}"
     volumes:
       - panel-data:/data
+      - /opt/stacks/minecraft/data:/minecraft/data:ro
+      - /opt/stacks/minecraft/backups:/minecraft/backups:ro
     networks: [default, minecraft, docker-api]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
 
-  # Lässt nur Status, Logs und Start/Stopp/Neustart des Containers "minecraft" durch.
+  # Lässt nur Status, Logs und Start/Stopp/Neustart des Containers "minecraft" durch
+  # und den Neustart von "minecraft-backup", der ein Backup auslöst.
   socket-proxy:
     image: wollomatic/socket-proxy:1.14.0
     container_name: panel-socket-proxy
@@ -30,6 +33,7 @@ services:
       - '-allowfrom=panel'
       - '-allowGET=/containers/minecraft/(json|stats|logs)'
       - '-allowPOST=/containers/minecraft/(start|stop|restart)'
+      - '-allowPOST=/containers/minecraft-backup/restart'
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [docker-api]

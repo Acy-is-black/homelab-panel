@@ -1,13 +1,14 @@
 # Homelab-Panel
 
-Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler, Live-Konsole, Starten/Stoppen/Neustarten.
+Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spielerverwaltung, Live-Konsole, Starten/Stoppen/Neustarten, Backups.
 
 ## Einrichten
 
 ### 1. Vorher prüfen (Portainer)
 - **Networks**: Gibt es `minecraft_default`? Heißt es anders, trage den Namen unten in `compose.yaml` ein.
 - **Containers**: Der Minecraft-Container heißt `minecraft` und nutzt `tty: true`. Port 8090 ist noch frei.
-- **Backup**: Unter `/opt/stacks/minecraft/backups` liegt ein aktuelles Backup.
+- **Ordner**: Welt und Backups liegen unter `/opt/stacks/minecraft/data` und `/opt/stacks/minecraft/backups`. Das Panel darf sie nur lesen.
+- **Backup-Container**: Er heißt `minecraft-backup`. Im Minecraft-Stack steht bei ihm `INITIAL_DELAY: "10s"`, sonst startet „Backup jetzt“ erst nach der dort eingetragenen Zeit.
 
 > ⚠️ Mit `VERSION: "LATEST"` kann jeder Neustart Minecraft aktualisieren. Eine aktualisierte Welt lässt sich nur per Backup zurücksetzen. Trage im Minecraft-Stack besser die Version ein, die gerade läuft.
 
@@ -41,6 +42,13 @@ WebSockets sind nicht nötig. Für den Port 8090 **keine** Portfreigabe im Route
 ## Aktualisieren
 Portainer → **Stacks → panel → Editor → Update the stack**, dabei **Re-pull image** einschalten.
 
+Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
+
+## Gut zu wissen
+- **Backup jetzt** startet den Container `minecraft-backup` neu, der dann sofort sichert. Der Abstand bis zum nächsten automatischen Backup beginnt damit von vorn.
+- Namen, die im Minecraft-Stack unter `WHITELIST` oder `OPS` stehen, kommen nach jedem Neustart zurück. Dauerhaft entfernen geht nur dort.
+- Ein Backup zurückspielen kann das Panel nicht.
+
 ## Passwort vergessen
 Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
 1. **Stacks → panel → Stop this stack**, danach unter **Containers** den Container `panel` entfernen
@@ -48,7 +56,7 @@ Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
 3. **Stacks → panel → Update the stack**, dann weiter mit Schritt 5
 
 ## Sicherheit
-- Der Socket-Proxy erlaubt nur Status, Logs und Start/Stopp/Neustart des Containers `minecraft`. Das wird bei jedem Build geprüft.
+- Der Socket-Proxy erlaubt nur Status, Logs und Start/Stopp/Neustart des Containers `minecraft` und den Neustart von `minecraft-backup`. Das wird bei jedem Build geprüft.
 - Das Passwort liegt nur als scrypt-Hash im Volume. Nach 5 Fehlversuchen ist die Anmeldung eine Minute gesperrt.
 - RCON bleibt im Docker-Netz. Wer sich anmelden kann, kann in der Konsole alles, was ein Operator kann.
 
@@ -59,5 +67,7 @@ Node.js 24 oder neuer, keine weiteren Pakete.
 npm test
 npm run demo
 ```
+
+Der Workflow „Echter Server“ (GitHub → Actions, von Hand starten) prüft das Panel gegen ein echtes Minecraft.
 
 Die Demo läuft mit einem nachgebauten Server auf http://localhost:8080. Jeder Dienst ist eine Datei in `src/modules/` und wird in `src/server.js` unter `modules` eingetragen.

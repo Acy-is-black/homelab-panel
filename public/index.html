@@ -59,8 +59,12 @@
 
       <section class="card">
         <h2>Spieler <span id="count" class="muted"></span></h2>
-        <ul id="players"></ul>
-        <p id="no-players" class="muted">Niemand online.</p>
+        <div id="players"></div>
+        <form id="player-form" class="command">
+          <input name="player" placeholder="Name für die Whitelist" aria-label="Minecraft-Name für die Whitelist" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="\w{1,16}" title="Nur Buchstaben, Zahlen und _, höchstens 16 Zeichen" required>
+          <button>Hinzufügen</button>
+        </form>
+        <p id="player-result" class="muted result" role="status"></p>
       </section>
 
       <section class="card wide">
@@ -70,6 +74,15 @@
           <input name="command" placeholder="Befehl, z. B. say Hallo" aria-label="Befehl" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1400" required>
           <button class="primary">Senden</button>
         </form>
+      </section>
+
+      <section class="card wide">
+        <div class="head">
+          <h2>Backups</h2>
+          <button id="backup" disabled>Backup jetzt</button>
+        </div>
+        <ul id="backups" class="backups"></ul>
+        <p id="no-backups" class="muted" hidden>Noch keine Backups.</p>
       </section>
     </main>
   </div>

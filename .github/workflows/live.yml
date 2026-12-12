@@ -1,0 +1,35 @@
+name: Echter Server
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Minecraft-Version
+        default: "26.4"
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      MC_VERSION: ${{ inputs.version }}
+      RCON_PASSWORD: nur-fuer-diesen-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Starten
+        run: |
+          docker compose -p minecraft -f test/live/minecraft.yaml up -d
+          docker build -t panel .
+          sed -i 's/image: ghcr.*/image: panel/' compose.yaml
+          docker compose -p panel up -d
+          sleep 3
+      - run: node test/live/check.js "$(docker logs panel 2>&1 | grep -oE '[0-9a-f]{12}')"
+      - if: always()
+        run: |
+          docker logs panel 2>&1 | tail -40
+          docker logs panel-socket-proxy 2>&1 | tail -20
+          docker logs minecraft-backup 2>&1 | tail -40
+          docker logs minecraft 2>&1 | tail -40

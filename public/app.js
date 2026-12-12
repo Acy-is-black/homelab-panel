@@ -8,6 +8,15 @@ const ACTIONS = {
   restart: { busy: 'Wird neu gestartet …', title: 'Server neu starten?', yes: 'Neu starten' },
   stop: { busy: 'Wird gestoppt …', title: 'Server stoppen?', yes: 'Stoppen' },
 };
+const PLAYER_ACTIONS = {
+  'whitelist-add': { label: 'Auf die Whitelist' },
+  'whitelist-remove': { label: 'Von der Whitelist nehmen', confirm: 'Der Spieler kann dann nicht mehr beitreten.' },
+  op: { label: 'Op geben', confirm: 'Ops dürfen im Spiel alle Befehle benutzen. Gib das nur Leuten, denen du vertraust.' },
+  deop: { label: 'Op nehmen' },
+  kick: { label: 'Kicken', confirm: 'Der Spieler wird getrennt, kann aber sofort wieder beitreten.' },
+  ban: { label: 'Sperren', confirm: 'Der Spieler wird getrennt und kann nicht mehr beitreten, bis du ihn entsperrst.', danger: true },
+  pardon: { label: 'Entsperren' },
+};
 
 let needsSetup = false;
 let pollTimer;
@@ -98,7 +107,7 @@ function duration(since) {
 }
 
 function render() {
-  const { state, busy, game, stats, players, startedAt, problems } = status;
+  const { state, busy, game, stats, startedAt, problems } = status;
   showProblems(problems);
   const label = busy ? ACTIONS[busy].busy : STATES[state];
   if ($('state').textContent !== label) $('state').textContent = label;
@@ -112,12 +121,8 @@ function render() {
   $('ram-bar').value = stats ? stats.memory / stats.memoryLimit : 0;
 
   $('count').textContent = game ? `${game.online} von ${game.max}` : '';
-  $('no-players').hidden = players.length > 0 || game?.online > 0;
-  $('players').replaceChildren(...players.map((name) => {
-    const item = document.createElement('li');
-    item.textContent = name;
-    return item;
-  }));
+  renderPlayers();
+  renderBackups();
 
   const running = state === 'online' || state === 'starting';
   for (const button of document.querySelectorAll('[data-action]')) {
@@ -125,12 +130,100 @@ function render() {
   }
 }
 
-function confirmAction({ title, yes }) {
-  const online = status?.players ?? [];
+function element(tag, text, className = '') {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  return node;
+}
+
+// Baut die Liste nur bei Änderungen neu, sonst geht alle 5 Sekunden der Fokus verloren.
+function changed(node, data) {
+  const key = JSON.stringify(data);
+  if (node.dataset.key === key) return false;
+  node.dataset.key = key;
+  return true;
+}
+
+function renderPlayers() {
+  const { players: online, whitelist, ops, banned } = status;
+  const running = status.state === 'online';
+  if (!changed($('players'), [online, whitelist, ops, banned, running])) return;
+  const open = new Set([...$('players').querySelectorAll('details[open]')].map((row) => row.dataset.name));
+  const names = [...new Set([...online, ...[...whitelist, ...ops, ...banned].sort((a, b) => a.localeCompare(b))])];
+  $('players').replaceChildren(...names.map((name) => {
+    const row = element('details', '');
+    row.dataset.name = name;
+    row.open = open.has(name);
+    const summary = element('summary', name);
+    if (online.includes(name)) summary.append(element('span', 'online', 'badge online'));
+    if (ops.includes(name)) summary.append(element('span', 'Op', 'badge'));
+    if (banned.includes(name)) summary.append(element('span', 'gesperrt', 'badge ban'));
+    if (!whitelist.includes(name)) summary.append(element('span', 'nicht auf der Whitelist', 'badge'));
+    const actions = element('div', '', 'actions');
+    const offered = [
+      whitelist.includes(name) ? 'whitelist-remove' : 'whitelist-add',
+      ops.includes(name) ? 'deop' : 'op',
+      ...(online.includes(name) ? ['kick'] : []),
+      banned.includes(name) ? 'pardon' : 'ban',
+    ];
+    for (const action of offered) {
+      const button = element('button', PLAYER_ACTIONS[action].label, PLAYER_ACTIONS[action].danger ? 'danger' : '');
+      button.disabled = !running;
+      button.addEventListener('click', () => playerAction(name, action));
+      actions.append(button);
+    }
+    row.append(summary, actions);
+    return row;
+  }));
+}
+
+async function playerAction(name, action) {
+  const { label, confirm } = PLAYER_ACTIONS[action];
+  if (confirm && !await confirmAction(`${name}: ${label}?`, confirm, label)) return;
+  try {
+    $('player-result').textContent = (await api('minecraft/player', { name, action })).answer;
+    poll();
+    return true;
+  } catch (err) {
+    $('player-result').textContent = err.message;
+  }
+}
+
+$('player-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  if (await playerAction(form.player.value, 'whitelist-add')) form.reset();
+});
+
+function renderBackups() {
+  const { backups, state } = status;
+  $('backup').disabled = !backups || backups.running || state !== 'online';
+  $('backup').textContent = backups?.running ? 'Backup läuft …' : 'Backup jetzt';
+  $('no-backups').hidden = !backups || backups.files.length > 0;
+  if (!changed($('backups'), backups)) return;
+  $('backups').replaceChildren(...(backups?.files ?? []).map(({ size, time }) => {
+    const item = document.createElement('li');
+    item.append(
+      element('span', new Date(time).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })),
+      element('span', `${(size / 2 ** 20).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`, 'muted'),
+    );
+    return item;
+  }));
+}
+
+$('backup').addEventListener('click', async () => {
+  try {
+    await api('minecraft/backup', {});
+    poll();
+  } catch (err) {
+    showProblems([err.message]);
+  }
+});
+
+function confirmAction(title, text, yes) {
   $('confirm-title').textContent = title;
-  $('confirm-text').textContent = online.length
-    ? `Gerade online: ${online.join(', ')}. Alle werden getrennt. Die Welt wird vorher gespeichert.`
-    : 'Die Welt wird vorher gespeichert.';
+  $('confirm-text').textContent = text;
   $('confirm-yes').textContent = yes;
   const dialog = $('confirm');
   dialog.returnValue = '';
@@ -142,7 +235,9 @@ for (const button of document.querySelectorAll('[data-action]')) {
   button.disabled = true;
   button.addEventListener('click', async () => {
     const name = button.dataset.action;
-    if (ACTIONS[name].title && !await confirmAction(ACTIONS[name])) return;
+    const { title, yes } = ACTIONS[name];
+    const online = status.players.length ? `Gerade online: ${status.players.join(', ')}. Alle werden getrennt. ` : '';
+    if (title && !await confirmAction(title, `${online}Die Welt wird vorher gespeichert.`, yes)) return;
     try {
       await api('minecraft/action', { name });
       poll();

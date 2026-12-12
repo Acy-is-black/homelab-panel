@@ -36,6 +36,10 @@ jobs:
           check GET '/containers/minecraft/stats?stream=false' 200
           check GET '/containers/minecraft/logs?stdout=1' 200
           check POST '/containers/minecraft/restart?t=0' 204
+          docker run -d --name minecraft-backup alpine sleep 600
+          check POST '/containers/minecraft-backup/restart?t=0' 204
+          check POST /containers/minecraft-backup/stop 403
+          check GET /containers/minecraft-backup/json 403
           check GET /containers/geheim/json 403
           check GET /containers/json 403
           check POST /containers/geheim/stop 403
