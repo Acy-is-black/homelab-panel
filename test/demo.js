@@ -8,7 +8,7 @@ import { startFakes } from './fakes.js';
 
 // Uhrzeit wie auf dem echten Server, auch wenn der PC anders eingestellt ist.
 process.env.TZ = 'Europe/Berlin';
-const { world, config } = await startFakes({ password: 'demo' });
+const { world, config } = await startFakes({ password: 'demo', radius: 40 });
 world.actionDelay = 4000;
 const dataDir = mkdtempSync(join(tmpdir(), 'panel-demo-'));
 const { server } = createPanel({

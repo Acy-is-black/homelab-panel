@@ -4,19 +4,30 @@ import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { RULES } from '../src/modules/catalog.js';
+import { PLAYER_IDS, writeWorld } from './world.js';
+
+// Aus einer echten Antwort von Minecraft 26.4 gekürzt
+const INVENTORY = '{Brain: {memories: {}}, Health: 17.0f, foodLevel: 18, XpLevel: 23, playerGameType: 0, Dimension: "minecraft:overworld", Pos: [-12.5d, 72.0d, 18.9d], SelectedItemSlot: 1, '
+  + 'equipment: {head: {count: 1, id: "minecraft:diamond_helmet"}, chest: {count: 1, id: "minecraft:iron_chestplate"}, feet: {count: 1, id: "minecraft:golden_boots"}, offhand: {count: 1, id: "minecraft:shield"}}, '
+  + 'Inventory: [{count: 1, Slot: 0b, id: "minecraft:diamond_sword", components: {"minecraft:enchantments": {"minecraft:sharpness": 5, "minecraft:unbreaking": 3}, "minecraft:custom_name": "Drachen\\"töter"}}, '
+  + '{components: {"minecraft:enchantments": {"minecraft:efficiency": 5}, "minecraft:damage": 300}, count: 1, Slot: 1b, id: "minecraft:diamond_pickaxe"}, {count: 64, Slot: 2b, id: "minecraft:torch"}, {count: 1, Slot: 3b, id: "minecraft:water_bucket"}, '
+  + '{count: 12, Slot: 8b, id: "minecraft:cooked_beef"}, {count: 64, Slot: 9b, id: "minecraft:cobblestone"}, {count: 33, Slot: 10b, id: "minecraft:oak_planks"}, {count: 7, Slot: 11b, id: "minecraft:diamond"}, {count: 16, Slot: 12b, id: "minecraft:ender_pearl"}, '
+  + '{count: 5, Slot: 20b, id: "minecraft:golden_apple"}, {count: 48, Slot: 21b, id: "minecraft:redstone"}, {count: 22, Slot: 30b, id: "minecraft:oak_sapling"}, {count: 1, Slot: 35b, id: "minecraft:elytra"}], EnderItems: [{count: 9, Slot: 4b, id: "minecraft:emerald_block"}]}';
 
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 const varint = (n) => { const out = []; do { out.push((n & 127) | (n > 127 ? 128 : 0)); n >>>= 7; } while (n); return Buffer.from(out); };
 
-export async function startFakes({ password }) {
-  const world = { running: true, commands: [], requests: [], logClients: new Set(), actionDelay: 50, rconConnections: 0, ticks: 11 * 24_000 + 8500, difficulty: 'Easy', rules: { keep_inventory: 'true' }, deaths: { Steve: '{pos: [I; 12, 64, -30], dimension: "minecraft:the_nether"}' } };
+export async function startFakes({ password, radius }) {
+  const world = { running: true, commands: [], requests: [], logClients: new Set(), actionDelay: 50, rconConnections: 0, ticks: 11 * 24_000 + 8500, difficulty: 'Easy', rules: { keep_inventory: 'true' }, weather: 'clear', chest: false, positions: { Alex_01: ['overworld', 60.5, 71, -35.2], Steve: ['overworld', -12.5, 72, 18.9] }, deaths: { Steve: '{pos: [I; 12, 64, -30], dimension: "minecraft:the_nether"}' } };
 
   const root = mkdtempSync(join(tmpdir(), 'panel-welt-'));
   const dataDir = join(root, 'data'), backupDir = join(root, 'backups');
   mkdirSync(dataDir);
   mkdirSync(backupDir);
+  writeWorld(dataDir, radius);
   const lists = { whitelist: new Set(['Alex_01', 'Steve']), ops: new Set(['Steve']), 'banned-players': new Set() };
-  const save = () => { for (const [file, names] of Object.entries(lists)) writeFileSync(join(dataDir, `${file}.json`), JSON.stringify([...names].map((name) => ({ uuid: 'x', name })))); };
+  const save = () => { for (const [file, names] of Object.entries(lists)) writeFileSync(join(dataDir, `${file}.json`), JSON.stringify([...names].map((name) => ({ uuid: PLAYER_IDS[name] ?? 'x', name })))); };
   save();
   const addBackup = (name, time) => {
     writeFileSync(join(backupDir, name), 'x'.repeat(3e6));
@@ -31,12 +42,17 @@ export async function startFakes({ password }) {
   };
 
   // Antworten wie das echte Minecraft 26.4
-  const rules = { mob_griefing: 'true', players_sleeping_percentage: '100', advance_time: 'true', advance_weather: 'true', fire_spread_radius_around_player: '128', spawn_phantoms: 'true', pvp: 'true' };
+  const rules = Object.fromEntries(Object.entries(RULES).map(([id, { standard }]) => [id, standard]));
   world.rules = { ...rules, ...world.rules };
   const log = (line) => { for (const client of world.logClients) client.write(`[${new Date().toLocaleTimeString('de-DE')}] [Server thread/INFO]: ${line}\r\n`); };
   function answerTo(text) {
     const [command, a, b, c] = text.split(' ');
     if (text === 'list') return 'There are 2 of a max of 10 players online: Alex_01, Steve';
+    if (text === 'tick query') return 'The game is running normallyTarget tick rate: 20.0 per second.Average time per tick: 3.4ms (Target: 50.0ms)Percentiles: P50: 3.1ms P95: 6.0ms P99: 9.2ms, sample: 100';
+    if (text.startsWith('execute if predicate')) return text.includes(world.weather === 'thunder' ? 'ing"' : world.weather === 'rain' ? '"raining"' : '-') ? 'Test passed' : 'Test failed';
+    if (command === 'weather') world.weather = a;
+    if (text.includes('run setblock ~ ~ ~ minecraft:chest')) { world.chest = true; const [, x, z] = text.match(/positioned (-?\d+) 0 (-?\d+)/); return `Changed the block at ${x}, 70, ${z}`; }
+    if (text.endsWith('data get block ~ ~ ~ LootTable')) return world.chest ? '1, 70, 1 has the following block data: "minecraft:chests/buried_treasure"' : 'Found no elements matching LootTable';
     if (text === 'help') return 'h'.repeat(9000);
     if (command === 'say') { log(`[Not Secure] [Rcon] ${text.slice(4)}`); return ''; }
     if (command === 'gamerule' && !b) return `Game rule ${a} is currently set to ${world.rules[a]}`;
@@ -48,6 +64,9 @@ export async function startFakes({ password }) {
     if (text.startsWith('time add')) { world.ticks += Number(b); return `Set minecraft:overworld to ${world.ticks} tick(s)`; }
     const target = { gamemode: b, tp: a, give: a, effect: b, data: c }[command];
     if (target && !['Alex_01', 'Steve'].includes(target)) return 'No player was found';
+    if (command === 'data' && !text.split(' ')[4]) return `${c} has the following entity data: ${INVENTORY}`;
+    if (text.endsWith(' Pos')) return `${c} has the following entity data: [${world.positions[c].slice(1).map((v) => `${v}d`).join(', ')}]`;
+    if (text.endsWith(' Dimension')) return `${c} has the following entity data: "minecraft:${world.positions[c][0]}"`;
     if (command === 'data') return world.deaths[c] ? `${c} has the following entity data: ${world.deaths[c]}` : 'Found no elements matching LastDeathLocation';
     return `§aOK: ${text}`;
   }

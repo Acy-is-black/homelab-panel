@@ -20,7 +20,7 @@ const GLYPHS = {
   H: [17, 17, 17, 31, 17, 17, 17], I: [7, 2, 2, 2, 2, 2, 7], K: [17, 18, 20, 24, 20, 18, 17],
   L: [16, 16, 16, 16, 16, 16, 31], M: [17, 27, 21, 21, 17, 17, 17], N: [17, 25, 21, 19, 17, 17, 17],
   O: [14, 17, 17, 17, 17, 17, 14], P: [30, 17, 17, 30, 16, 16, 16], R: [30, 17, 17, 30, 20, 18, 17],
-  S: [15, 16, 16, 14, 1, 1, 30], T: [31, 4, 4, 4, 4, 4, 4], U: [17, 17, 17, 17, 17, 17, 14],
+  S: [15, 16, 16, 14, 1, 1, 30], T: [31, 4, 4, 4, 4, 4, 4], U: [17, 17, 17, 17, 17, 17, 14], V: [17, 17, 17, 17, 17, 10, 4],
   W: [17, 17, 17, 21, 21, 27, 17],
 };
 
@@ -101,7 +101,9 @@ const ICONS = {
   players: [126, 255, 255, 153, 255, 231, 195, 126],
   chat: [255, 255, 129, 255, 135, 255, 48, 32],
   world: [60, 110, 223, 143, 199, 227, 102, 60],
+  target: [24, 126, 66, 219, 219, 66, 126, 24],
   server: [3, 3, 27, 27, 219, 219, 219, 219],
+  map: [195, 231, 189, 165, 165, 189, 231, 195],
   console: [0, 192, 96, 48, 96, 192, 15, 15],
 };
 
@@ -123,6 +125,9 @@ const BLOCKS = {
   wood: ['#5f4325', '#533a1f', '#6c4d2c', '#472f18'],
   leaves: ['#3f8a35', '#35782d', '#4b9a3e', '#2b6626'],
   planks: ['#b98d55', '#ab8049', '#c59a62', '#9a713e'],
+  gold: ['#f3ce41', '#e0b52c', '#ffe47a', '#c5961c'],
+  iron: ['#d3d5d8', '#bfc2c6', '#e8eaec', '#a4a8ae'],
+  copper: ['#c87653', '#b56543', '#dd8f6b', '#97502f'],
 };
 const ORES = ['#f2b84b', '#e0523f', '#4fd0c5', '#24242a'];
 
@@ -147,6 +152,48 @@ function drawGrass(ctx, x, y) {
     ctx.fillStyle = '#95d862';
     ctx.fillRect(x + i, y, 1, 1);
   }
+}
+
+// Figur mit den Füßen auf "foot". look: { step, hop, light, hurt }
+function drawFigure(ctx, name, x, foot, { step = 0, hop = 0, light = 1, hurt = 0 } = {}) {
+  const { skin, hair, shirt, long } = looks(name);
+  const box = (color, dx, dy, w, h) => { ctx.fillStyle = css(mix(mix(rgb(color), [20, 22, 60], (1 - light) * .45), [255, 40, 30], hurt)); ctx.fillRect(x + dx, foot - hop - dy, w, h); };
+  ctx.fillStyle = '#0003';
+  ctx.fillRect(x - 1, foot, 8, 1);
+  box('#2f3a66', 1, 4, 2, 4 - step);
+  box('#26305a', 3, 4, 2, 3 + step);
+  box(shirt, 0, 9, 6, 5);
+  box(skin, -1, 8, 1, 3);
+  box(skin, 6, 8, 1, 3);
+  box(skin, 0, 15, 6, 6);
+  box(hair, 0, 16, 6, 2);
+  if (long) box(hair, 0, 14, 1, 4);
+  box('#26315e', 2, 13, 1, 1);
+  box('#26315e', 4, 13, 1, 1);
+}
+
+// Siegertreppchen: names[0] steht in der Mitte auf Gold.
+export function podiumCanvas(names) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 120;
+  canvas.height = 46;
+  canvas.className = 'podium';
+  canvas.setAttribute('aria-hidden', 'true');
+  const ctx = canvas.getContext('2d');
+  for (const [place, left, rows, type] of [[1, 8, 2, 'iron'], [2, 88, 1, 'copper'], [0, 48, 3, 'gold']]) {
+    const top = 46 - rows * BLOCK;
+    for (let row = 0; row < rows; row++) for (let i = 0; i < 3; i++) drawBlock(ctx, type, left + i * BLOCK, top + row * BLOCK);
+    ctx.fillStyle = '#fff6';
+    ctx.fillRect(left, top, 24, 1);
+    if (!names[place]) continue;
+    drawFigure(ctx, names[place], left + 9, top);
+    if (place) continue;
+    // Krone
+    ctx.fillStyle = '#ffd84d';
+    ctx.fillRect(left + 9, top - 18, 6, 2);
+    for (const dx of [0, 2, 5]) ctx.fillRect(left + 9 + dx, top - 20, 1, 2);
+  }
+  return canvas;
 }
 
 const pixelSize = () => innerWidth < 760 ? 3 : 4;
@@ -186,12 +233,17 @@ const shade = (name, light) => {
   return light < .5 ? mix(night, dusk, light * 2) : mix(dusk, day, light * 2 - 1);
 };
 
-export function createScene(canvas, tags) {
+// Helligkeit zur Spielzeit: Minecraft geht um 12000 unter und um 23000 wieder auf.
+const daylight = (ticks) => ticks < 12_000 ? 1 : ticks < 13_500 ? 1 - (ticks - 12_000) / 1500 : ticks < 22_300 ? 0 : (ticks - 22_300) / 1700;
+
+export function createScene(canvas, tags, onPlayer) {
   const ctx = canvas.getContext('2d');
   const land = document.createElement('canvas');
   const landCtx = land.getContext('2d');
   let width = 0, height = 0, size = 4, light = .5, landLight = -1, visible = true, lastFrame = 0, frames = 0;
-  let view = { word: 'MOMENT', light: .5, busy: true, grass: false, players: [], form: null };
+  let view = { word: 'MOMENT', light: .5, busy: true, grass: false, players: [], form: null, ticks: null, flows: false, weather: 'clear' };
+  let ticksAt = 0, wet = 0;
+  const effects = [];
   let word = wordCells(view.word), wordSince = performance.now();
 
   // Höhe des Bodens in Blöcken: vorne flach, an den Rändern Hügel.
@@ -264,8 +316,13 @@ export function createScene(canvas, tags) {
     landLight = light;
   }
 
+  // Läuft zwischen den Abfragen weiter, 20 Ticks je Sekunde.
+  const dayTicks = () => (view.ticks + (view.flows ? (performance.now() - ticksAt) / 50 : 0)) % 24_000;
+  const targetLight = () => view.ticks === null ? view.light : daylight(dayTicks()) * (view.weather === 'clear' ? 1 : .8);
+
   function drawSky(time) {
-    const top = shade('top', light), low = shade('low', light), bands = 14, step = Math.ceil(height / bands);
+    const grey = [88, 98, 112].map((v) => v * (.25 + light * .75));
+    const top = mix(shade('top', light), grey, wet * .6), low = mix(shade('low', light), grey, wet * .5), bands = 14, step = Math.ceil(height / bands);
     for (let i = 0; i < bands; i++) {
       ctx.fillStyle = css(mix(top, low, (i / (bands - 1)) ** 1.3));
       ctx.fillRect(0, i * step, width, step);
@@ -278,7 +335,9 @@ export function createScene(canvas, tags) {
         ctx.fillRect(Math.floor(noise(i, 41) * width), Math.floor(noise(i, 42) * height * .7), 1, 1);
       }
     }
-    const narrow = width < 200, x = Math.round(width * (narrow ? .54 : .84)), rest = Math.round(height * (narrow ? .12 : .2));
+    const narrow = width < 200;
+    let x = Math.round(width * (narrow ? .54 : .84));
+    const rest = Math.round(height * (narrow ? .12 : .2));
     const disc = (y, color, inner, r) => {
       for (const [grow, alpha] of [[12, .07], [7, .12], [3, .18]]) {
         ctx.fillStyle = css(color, alpha);
@@ -289,8 +348,12 @@ export function createScene(canvas, tags) {
       ctx.fillStyle = css(inner);
       ctx.fillRect(x - r + 2, y - r + 2, 2 * r - 4, 2 * r - 4);
     };
-    disc(Math.round(rest + (1 - light) * height * .95), rgb('#ffd65a'), rgb('#fff3b8'), 8);
-    const moon = Math.round(rest + light * height * 1.6);
+    const real = view.ticks !== null, hour = real ? dayTicks() : 0;
+    // Mit echter Spielzeit wandern Sonne und Mond in einem Bogen von links nach rechts.
+    const arc = (part) => { x = Math.round(width * (.04 + part * .92)); return Math.round(rest + (1 - Math.sin(Math.PI * clamp(part))) * height * .62); };
+    const sun = real ? arc(((hour + 1200) % 24_000) / 14_400) : Math.round(rest + (1 - light) * height * .95);
+    if (sun < height && wet < .9) disc(sun, rgb('#ffd65a'), rgb('#fff3b8'), 8);
+    const moon = real ? hour > 12_300 || hour < 400 ? arc(((hour + 24_000 - 12_300) % 24_000) / 12_100) : height : Math.round(rest + light * height * 1.6);
     if (moon < height) {
       disc(moon, rgb('#c9d2f5'), rgb('#eef1ff'), 7);
       ctx.fillStyle = '#b4bee8';
@@ -368,26 +431,53 @@ export function createScene(canvas, tags) {
   function drawPlayers(time) {
     for (let i = 0; i < tags.children.length; i++) tags.children[i].hidden = i >= shown().length;
     shown().forEach((name, index) => {
-      const { skin, hair, shirt, long } = looks(name);
       const x = playerSpot(index, time), foot = surface(Math.floor((x + 3) / BLOCK));
+      const age = (kind) => { const effect = effects.findLast((e) => e.name === name && e.kind === kind); return effect && !still.matches ? time - effect.since : Infinity; };
+      const falling = clamp(1 - age('joined') / 700) ** 2 * foot;
+      const jump = age('advancement') < 1600 ? Math.abs(Math.sin(age('advancement') / 130)) * 5 : 0;
       const hop = !still.matches && noise(Math.floor(time / 450), index + 300) > .93 ? 2 : 0;
-      const step = still.matches ? 0 : Math.floor(time / 260 + index) % 2;
-      const box = (color, dx, dy, w, h) => { ctx.fillStyle = css(mix(rgb(color), [20, 22, 60], (1 - light) * .45)); ctx.fillRect(x + dx, foot - hop - dy, w, h); };
-      ctx.fillStyle = '#0003';
-      ctx.fillRect(x - 1, foot, 8, 1);
-      box('#2f3a66', 1, 4, 2, 4 - step);
-      box('#26305a', 3, 4, 2, 3 + step);
-      box(shirt, 0, 9, 6, 5);
-      box(skin, -1, 8, 1, 3);
-      box(skin, 6, 8, 1, 3);
-      box(skin, 0, 15, 6, 6);
-      box(hair, 0, 16, 6, 2);
-      if (long) box(hair, 0, 14, 1, 4);
-      box('#26315e', 2, 13, 1, 1);
-      box('#26315e', 4, 13, 1, 1);
+      drawFigure(ctx, name, x, foot, { light, hop: Math.round(falling + jump) || hop, step: still.matches ? 0 : Math.floor(time / 260 + index) % 2, hurt: age('death') < 1200 ? .65 : 0 });
+      // Teilchen: lila beim Beitreten, grau beim Sterben, gold bei einem Erfolg
+      for (const [kind, color] of [['joined', [190, 110, 255]], ['death', [225, 225, 235]], ['advancement', [255, 216, 77]]]) {
+        const t = age(kind) / 1600;
+        if (t >= 1) continue;
+        for (let i = 0; i < 16; i++) {
+          ctx.fillStyle = css(color, 1 - t);
+          ctx.fillRect(Math.round(x + 3 + (noise(i, 401) - .5) * (10 + t * 26)), Math.round(foot - noise(i, 402) * 16 - t * 16 * noise(i, 403)), 1 + (i & 1), 1 + (i & 1));
+        }
+      }
       const tag = tags.children[index];
       if (tag) tag.style.transform = `translate(${(x + 3) * size}px, ${(foot - 17) * size}px) translate(-50%, -100%)`;
     });
+  }
+
+  function drawRain(time) {
+    if (wet < .05) return;
+    ctx.fillStyle = css([170, 195, 235], .5 * wet);
+    for (let i = 0; i < width / 2.5; i++) {
+      const speed = .09 + noise(i, 501) * .05, y = still.matches ? noise(i, 502) * height : (noise(i, 502) * height + time * speed) % height;
+      ctx.fillRect(Math.floor(noise(i, 503) * width), Math.floor(y), 1, 3 + (i & 1));
+    }
+  }
+
+  function drawFireworks(time) {
+    for (const { kind, since, seed } of effects) {
+      if (kind !== 'fireworks' || still.matches) continue;
+      for (let shot = 0; shot < 9; shot++) {
+        const t = (time - since - shot * 420) / 1500;
+        if (t < 0 || t > 1) continue;
+        const x = width * (.12 + noise(shot, seed) * .76), y = height * (.12 + noise(shot, seed + 1) * .3);
+        const color = [[255, 90, 80], [255, 210, 70], [110, 230, 120], [90, 190, 255], [215, 130, 255]][Math.floor(noise(shot, seed + 2) * 5)];
+        if (t < .3) { ctx.fillStyle = css(color); ctx.fillRect(Math.round(x), Math.round(height - (height - y) * t / .3), 1, 3); continue; }
+        const open = (t - .3) / .7;
+        ctx.fillStyle = css(mix([255, 255, 255], color, clamp(open * 3)), 1 - open);
+        for (let i = 0; i < 28; i++) {
+          const angle = i / 28 * Math.PI * 2, reach = (1 - (1 - open) ** 3) * (i % 2 ? 20 : 13);
+          ctx.fillRect(Math.round(x + Math.cos(angle) * reach), Math.round(y + Math.sin(angle) * reach + open * open * 8), 1, 1);
+        }
+      }
+    }
+    while (effects.length && time - effects[0].since > 6000) effects.shift();
   }
 
   function drawNight(time) {
@@ -400,12 +490,14 @@ export function createScene(canvas, tags) {
   }
 
   function draw(time) {
-    if (Math.abs(landLight - light) > .012 || landLight < 0 || (landLight !== light && light === view.light)) paintLand();
+    if (Math.abs(landLight - light) > .012 || landLight < 0 || (landLight !== light && light === targetLight())) paintLand();
     drawSky(time);
     ctx.drawImage(land, 0, 0);
     drawWord(time);
     drawPlayers(time);
     drawNight(time);
+    drawFireworks(time);
+    drawRain(time);
   }
 
   function frame(time) {
@@ -413,7 +505,9 @@ export function createScene(canvas, tags) {
     if (time - lastFrame < 45) return;
     const passed = Math.min(100, time - lastFrame);
     lastFrame = time;
-    light += clamp(view.light - light, -passed / 2400, passed / 2400);
+    const target = targetLight();
+    light += clamp(target - light, -passed / 2400, passed / 2400);
+    wet += clamp((view.weather === 'clear' ? 0 : 1) - wet, -passed / 2000, passed / 2000);
     draw(time);
   }
 
@@ -421,7 +515,8 @@ export function createScene(canvas, tags) {
     cancelAnimationFrame(frames);
     if (!width || !visible) return;
     if (still.matches) {
-      light = view.light;
+      light = targetLight();
+      wet = view.weather === 'clear' ? 0 : 1;
       draw(0);
     } else {
       frames = requestAnimationFrame(frame);
@@ -442,16 +537,39 @@ export function createScene(canvas, tags) {
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; refresh(); }).observe(canvas);
   still.addEventListener('change', refresh);
 
-  return (next) => {
+  // Figur unter dem Zeiger oder Finger, mit Rand, damit man sie auch am Handy trifft.
+  const playerAt = ({ offsetX, offsetY }) => shown()
+    .map((name, index) => { const x = playerSpot(index, lastFrame) + 3; return { name, gap: Math.abs(x * size - offsetX), above: surface(Math.floor(x / BLOCK)) * size - offsetY }; })
+    .filter(({ gap, above }) => gap < 28 && above > -14 && above < 24 * size).sort((a, b) => a.gap - b.gap)[0]?.name;
+  canvas.addEventListener('pointermove', (event) => { canvas.style.cursor = playerAt(event) ? 'pointer' : ''; });
+  canvas.addEventListener('click', (event) => { const name = playerAt(event); if (name) onPlayer(name); });
+
+  // Reaktion auf etwas, das im Spiel passiert ist. Dieselbe Uhr wie requestAnimationFrame.
+  function react({ kind, name, text }) {
+    effects.push({ kind, name, since: performance.now(), seed: Math.floor(Math.random() * 1000) });
+    const tag = kind === 'say' && [...tags.children].find((node) => node.firstChild.textContent === name);
+    if (!tag) return;
+    tag.querySelector('i')?.remove();
+    const bubble = Object.assign(document.createElement('i'), { textContent: text.length > 60 ? `${text.slice(0, 60)}…` : text });
+    tag.append(bubble);
+    setTimeout(() => bubble.remove(), 7000);
+  }
+
+  return Object.assign((next) => {
     const players = view.players.join();
+    if (next.ticks !== undefined && next.ticks !== view.ticks) ticksAt = performance.now();
     view = { ...view, ...next };
     if (next.word && next.word !== word.name) {
       word = { ...wordCells(next.word), name: next.word };
       wordSince = performance.now();
     }
     if (view.players.join() !== players) {
-      tags.replaceChildren(...view.players.map((name) => Object.assign(document.createElement('span'), { textContent: name })));
+      tags.replaceChildren(...view.players.map((name) => {
+        const tag = document.createElement('span');
+        tag.append(Object.assign(document.createElement('b'), { textContent: name }));
+        return tag;
+      }));
     }
     if (still.matches) refresh();
-  };
+  }, { react });
 }

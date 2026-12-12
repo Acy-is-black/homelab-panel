@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, mock, test } from 'node:test';
 import { chatEvent } from '../public/chat.js';
+import { blockColor } from '../public/blocks.js';
+import { ITEM_IDS, ITEM_LABELS, itemLabel } from '../public/items.js';
+import { createEvents, direction, heat } from '../src/events.js';
+import { createMap } from '../src/map.js';
+import { parseNbt, parseSnbt } from '../src/nbt.js';
+import { RULES } from '../src/modules/catalog.js';
 import { createMinecraft, parsePlayers } from '../src/modules/minecraft.js';
 import { nextRun } from '../src/restart.js';
 import { createPanel } from '../src/server.js';
 import { startFakes } from './fakes.js';
+import { chunk, nbt, region } from './world.js';
 
 const password = 'ein-langes-testpasswort';
 let fakes, panel, base, dataDir, cookie;
@@ -171,6 +178,179 @@ test('Spieler steuern: richtige Befehle, nur feste Listen', async () => {
     assert.equal(await control(body), 400, JSON.stringify(body));
   }
   assert.equal(fakes.world.commands.length, before);
+});
+
+test('Spielregeln: Zahlen nur in Grenzen, alle auf Standard', async () => {
+  const set = async (body) => (await post('minecraft/world', body)).json();
+  assert.equal((await set({ set: 'rule', value: 'random_tick_speed', number: 10 })).rules.random_tick_speed, 10);
+  for (const number of [-1, 101, 1.5, '3', undefined]) assert.equal((await post('minecraft/world', { set: 'rule', value: 'random_tick_speed', number })).status, 400, String(number));
+  fakes.world.rules.pvp = 'false';
+  const { rules } = await set({ set: 'reset-rules' });
+  assert.equal(rules.random_tick_speed, 3);
+  for (const [id, { standard }] of Object.entries(RULES)) assert.equal(fakes.world.rules[id], standard, id);
+});
+
+test('Items: jede Auswahl gibt es, Namen sind eindeutig', () => {
+  for (const id of Object.keys(ITEM_LABELS)) assert.ok(ITEM_IDS.includes(id), id);
+  assert.equal(new Set(ITEM_IDS.map(itemLabel)).size, ITEM_IDS.length);
+  assert.equal(itemLabel('oak_stairs'), 'Eichentreppe');
+  assert.equal(itemLabel('white_wool'), 'Wolle (weiß)');
+});
+
+test('NBT und SNBT: Werte, Listen, Zeichen, kaputte Daten', () => {
+  const data = { name: 'Grüße "x"', count: 3, pos: [1.5, -2.25], list: [{ id: 'a' }], empty: [] };
+  assert.deepEqual(parseNbt(nbt(data)), data);
+  assert.throws(() => parseNbt(nbt(data).subarray(0, 20)));
+  assert.deepEqual(parseSnbt('{a: 1b, "minecraft:x": [I; 1, -2], s: "q\\"x", t: \'{"z"}\', d: -1.5E-4d, e: [], f: {}, b: true}'), { a: 1, 'minecraft:x': [1, -2], s: 'q"x', t: '{"z"}', d: -1.5e-4, e: [], f: {}, b: 1 }) ;
+  for (const broken of ['{a: ', '{a 1}', '[1, 2', '']) assert.throws(() => parseSnbt(broken), undefined, broken);
+});
+
+const pixel = (tile, x, z) => [...tile.rgb.subarray((z * 512 + x) * 3, (z * 512 + x) * 3 + 3)];
+test('Karte: Höhe, Wasser, Lava, nur geänderte Chunks, kaputte Chunks stören nicht', async () => {
+  const { drawRegion, emptyTile } = await import('../src/map.js');
+  const hex = (id) => [1, 3, 5].map((i) => parseInt(blockColor(id).slice(i, i + 2), 16));
+  const tile = emptyTile();
+  const data = region([[1, 1, chunk(1, 1)], [2, 2, chunk(2, 2)]]);
+  assert.equal(await drawRegion(data, tile, false), 2);
+  assert.equal(tile.heights[20 * 512 + 20], 70);
+  assert.deepEqual(pixel(tile, 20, 20), hex('oak_planks'));
+  assert.deepEqual(pixel(tile, 42, 42), hex('lava'));
+  assert.equal(tile.heights[0], -32768, 'nie besucht');
+  assert.equal(await drawRegion(data, tile, false), 0, 'nichts geändert');
+
+  const broken = region([[1, 1, chunk(1, 1)], [2, 2, chunk(2, 2)]], 2);
+  broken.fill(0xff, 2 * 4096 + 5, 2 * 4096 + 60);
+  assert.equal(await drawRegion(broken, tile, false), 1);
+  assert.equal(tile.heights[20 * 512 + 20], 70, 'altes Bild bleibt');
+  assert.equal(await drawRegion(Buffer.alloc(0), tile, false), 0);
+});
+
+test('Karte: Kachel kommt als Bild, wird gespeichert und bei Änderung neu gezeichnet', async () => {
+  const worldDir = tmp(), cacheDir = join(tmp(), 'map'), dir = join(worldDir, 'dimensions', 'minecraft', 'overworld', 'region');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'r.0.0.mca');
+  writeFileSync(file, region([[1, 1, chunk(1, 1)]]));
+  const map = createMap({ worldDir, cacheDir });
+  const first = await map.tile('overworld', 0, 0);
+  assert.equal(first.subarray(1, 4).toString(), 'PNG');
+  assert.equal(first.readUInt32BE(16), 512);
+  assert.deepEqual(await map.tile('overworld', 0, 0), first);
+  assert.equal(await map.surface('overworld', 40, 40), null);
+  writeFileSync(file, region([[1, 1, chunk(1, 1)], [2, 2, chunk(2, 2)]]));
+  utimesSync(file, new Date(), new Date(Date.now() + 60_000));
+  assert.notDeepEqual(await map.tile('overworld', 0, 0), first);
+  assert.deepEqual(await map.surface('overworld', 20, 20), { y: 70, lava: false });
+  assert.equal((await map.surface('overworld', 42, 42)).lava, true);
+  assert.equal(await map.surface('overworld', -5000, 0), null);
+  await assert.rejects(map.tile('overworld', 9, 9), { status: 404 });
+});
+
+test('Karte und Orte: nur gültige Eingaben, Orte bleiben gespeichert', async () => {
+  const data = await (await get('minecraft/map')).json();
+  assert.equal(data.regions.overworld.length, 4);
+  assert.deepEqual(data.players.find(({ name }) => name === 'Steve'), { name: 'Steve', dimension: 'overworld', x: -13, y: 72, z: 18 });
+  assert.equal((await get('minecraft/tile?dimension=overworld&x=0&z=0')).headers.get('content-type'), 'image/png');
+  for (const query of ['dimension=../..&x=0&z=0', 'dimension=overworld&x=../0&z=0', 'dimension=overworld&x=0', 'dimension=constructor&x=0&z=0', '']) assert.equal((await get(`minecraft/tile?${query}`)).status, 400, query);
+
+  const add = (place) => post('minecraft/places', { add: { name: 'Haus', color: 1, dimension: 'overworld', x: 20, z: 20, ...place } });
+  let places = await (await add({})).json();
+  assert.equal(places[0].y, 71);
+  places = await (await add({ name: 'Bei Steve', player: 'Steve' })).json();
+  assert.deepEqual([places[1].x, places[1].y, places[1].z], [-13, 72, 18]);
+  assert.equal((await add({ x: 42, z: 42 })).status, 409, 'Lava');
+  assert.equal((await add({ x: 4000 })).status, 409, 'unbekannt');
+  assert.equal((await add({ player: 'Weg' })).status, 409);
+  for (const bad of [{ name: '' }, { name: 'x'.repeat(31) }, { name: 'a\nb' }, { color: 6 }, { color: '1' }, { x: 1.5 }, { x: 1e9 }, { x: '1' }, { dimension: 'x' }, { player: '@a' }]) assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await post('minecraft/places', {})).status, 400);
+
+  const from = fakes.world.commands.length;
+  assert.equal((await post('minecraft/control', { name: 'Steve', action: 'place', value: places[0].id })).status, 200);
+  assert.equal((await post('minecraft/control', { name: 'Steve', action: 'spot', dimension: 'overworld', x: 20, z: 21 })).status, 200);
+  assert.deepEqual(fakes.world.commands.slice(from).filter((c) => c.startsWith('execute in')), ['execute in minecraft:overworld run tp Steve 20.5 71 20.5', 'execute in minecraft:overworld run tp Steve 20.5 71 21.5']);
+  assert.equal((await post('minecraft/control', { name: 'Steve', action: 'place', value: 'x' })).status, 404);
+
+  assert.equal(JSON.parse(readFileSync(join(dataDir, 'places.json'), 'utf8')).length, 2);
+  places = await (await post('minecraft/places', { remove: places[0].id })).json();
+  assert.deepEqual(places.map(({ name }) => name), ['Bei Steve']);
+});
+
+test('Inventar: online über den Server, offline aus der Datei', async () => {
+  const inspect = (name) => post('minecraft/inspect', { name });
+  const steve = await (await inspect('Steve')).json();
+  assert.deepEqual([steve.online, steve.health, steve.food, steve.level, steve.position], [true, 17, 18, 23, [-13, 72, 18]]);
+  assert.deepEqual(steve.inventory[0], { id: 'diamond_sword', count: 1, name: 'Drachen"töter', enchantments: [['sharpness', 5], ['unbreaking', 3]] });
+  assert.equal(steve.equipment.head.id, 'diamond_helmet');
+  assert.equal(steve.ender[4].count, 9);
+  const mia = await (await inspect('Mia')).json();
+  assert.deepEqual([mia.online, mia.health, mia.position, mia.inventory[0]], [false, 13.5, [-41, 70, 33], { id: 'iron_pickaxe', count: 1, damage: 50 }]);
+  assert.equal((await inspect('Niemand')).status, 404);
+  for (const name of ['../ops', '@a', '', null]) assert.equal((await inspect(name)).status, 400);
+});
+
+test('Bestenliste und ältere Logs', async () => {
+  const stats = await (await get('minecraft/stats')).json();
+  assert.deepEqual(stats.find(({ name }) => name === 'Steve'), { name: 'Steve', time: 410_000, deaths: 37, kills: 875, diamonds: 12, distance: 198_600, blocks: 48_512 });
+  const logs = await (await get('minecraft/logfiles')).json();
+  assert.deepEqual(logs.map(({ name }) => name).sort(), ['2026-12-11-1.log.gz', 'latest.log']);
+  const old = await get('minecraft/logfile?file=2026-12-11-1.log.gz');
+  assert.match(old.headers.get('content-type'), /^text\/plain/);
+  assert.match(await old.text(), /Guten Morgen/);
+  for (const file of ['../ops.json', '..%2Fserver.properties', '']) assert.equal((await get(`minecraft/logfile?file=${file}`)).status, 404, file);
+});
+
+test('Events: nur mit Spielern, Sieger steht fest, übrige Truhe verschwindet', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  try {
+    const sent = [], said = [];
+    let players = [], chest = true;
+    const events = createEvents({
+      run: async (command) => {
+        sent.push(command);
+        if (command.includes('minecraft:chest{')) return `Changed the block at ${command.match(/positioned (-?\d+) 0/)[1]}, 64, ${command.match(/ 0 (-?\d+)/)[1]}`;
+        return command.endsWith('LootTable') ? chest ? 'has the following block data: "x"' : 'Found no elements matching LootTable' : '';
+      },
+      positions: async () => players,
+      announce: async (text) => { said.push(text); },
+      onError: assert.fail,
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const tick = async () => { mock.timers.tick(3000); await settle(); };
+    await assert.rejects(events.start('treasure'), { status: 409 });
+    players = [{ name: 'Steve', dimension: 'the_nether', x: 0, y: 64, z: 0 }];
+    await assert.rejects(events.start('treasure'), { status: 409 });
+
+    players = [{ name: 'Steve', dimension: 'overworld', x: 0, y: 64, z: 0 }, { name: 'Mia', dimension: 'overworld', x: 500, y: 64, z: 0 }];
+    await events.start('treasure');
+    await assert.rejects(events.start('race', { name: 'Ziel', dimension: 'overworld', x: 0, y: 64, z: 0 }), { status: 409 });
+    const { goal } = events.state();
+    await tick();
+    assert.ok(sent.some((command) => command.startsWith('title Steve actionbar')));
+    Object.assign(players[0], { x: goal.x + 2, z: goal.z });
+    chest = false;
+    await tick();
+    assert.equal(events.state(), null);
+    assert.equal(said.at(-1), 'Steve hat den Schatz gefunden!');
+
+    chest = true;
+    await events.start('treasure');
+    await events.cancel();
+    assert.match(sent.at(-1), /if data block ~ ~ ~ LootTable run setblock ~ ~ ~ minecraft:air$/);
+    await assert.rejects(events.cancel(), { status: 409 });
+
+    await events.start('race', { name: 'Turm', dimension: 'overworld', x: 500, y: 64, z: 3 });
+    await tick();
+    assert.equal(said.at(-1), 'Mia gewinnt das Wettrennen!');
+    await events.start('race', { name: 'Turm', dimension: 'overworld', x: 9000, y: 64, z: 0 });
+    mock.timers.tick(21 * 60_000);
+    await settle();
+    assert.equal(events.state(), null, 'nach 20 Minuten ist Schluss');
+  } finally {
+    mock.timers.reset();
+  }
+  assert.equal(direction({ x: 0, z: 0 }, { x: 0, z: -10 }), 'Norden');
+  assert.equal(direction({ x: 0, z: 0 }, { x: 10, z: 10 }), 'Südosten');
+  assert.equal(heat(5)[1], 'Kochend heiß!');
+  for (const body of [{ name: 'tnt' }, { name: 'race', place: 'x' }, {}]) assert.ok([400, 404].includes((await post('minecraft/event', body)).status));
 });
 
 test('Nachrichten: kein anderer Befehl, keine Platzhalter', async () => {

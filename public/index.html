@@ -53,6 +53,31 @@
 
       <p id="problems" class="problems" role="alert" hidden></p>
 
+      <section class="room wide" data-area="map">
+        <div class="head">
+          <h2>Karte</h2>
+          <div class="choice" role="group" aria-label="Dimension">
+            <button data-dimension="overworld" aria-pressed="true">Oberwelt</button>
+            <button data-dimension="the_nether" aria-pressed="false">Nether</button>
+            <button data-dimension="the_end" aria-pressed="false">Ende</button>
+          </div>
+        </div>
+        <div class="atlas">
+          <div id="map" class="map">
+            <canvas tabindex="0" role="application" aria-label="Karte der Welt. Pfeiltasten verschieben, Plus und Minus zoomen, Enter wählt die Mitte."></canvas>
+            <div class="markers"></div>
+            <div class="zoom">
+              <button id="zoom-in" aria-label="Näher heran">+</button>
+              <button id="zoom-out" aria-label="Weiter weg">−</button>
+              <button id="map-home" aria-label="Zu den Spielern"></button>
+            </div>
+            <output aria-live="off"></output>
+            <p id="map-empty" class="empty" hidden>Hier war noch niemand. Die Karte wächst mit jedem Gebiet, das ihr entdeckt.</p>
+          </div>
+          <div id="map-side" class="side"></div>
+        </div>
+      </section>
+
       <div class="column">
         <section class="room" data-area="players">
           <div class="head">
@@ -66,6 +91,13 @@
             <button>Hinzufügen</button>
           </form>
           <p id="player-result" class="muted result" role="status"></p>
+        </section>
+
+        <section class="room" data-area="ranking">
+          <div class="head"><h2>Bestenliste</h2></div>
+          <div id="ranking-kind" class="choice" role="group" aria-label="Sortieren nach"></div>
+          <div id="ranking"></div>
+          <p class="muted result">Minecraft schreibt die Zahlen alle paar Minuten und wenn jemand geht.</p>
         </section>
 
         <section class="room" data-area="chat">
@@ -92,6 +124,10 @@
             <input name="command" placeholder="Befehl, z. B. say Hallo" aria-label="Befehl" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1400" required>
             <button class="primary">Senden</button>
           </form>
+          <details id="logfiles" class="fold">
+            <summary>Ältere Logs</summary>
+            <div><ul></ul></div>
+          </details>
         </section>
       </div>
 
@@ -125,16 +161,36 @@
             </div>
             <details class="fold">
               <summary>Spielregeln</summary>
-              <div id="rules"></div>
+              <div>
+                <input id="rule-search" type="search" placeholder="Regel suchen" aria-label="Regel suchen" autocomplete="off">
+                <div id="rules"></div>
+                <button id="reset-rules" type="button">Alle auf Standard zurücksetzen</button>
+              </div>
             </details>
           </fieldset>
           <p id="world-result" class="muted result" role="status"></p>
+        </section>
+
+        <section class="room" data-area="events">
+          <div class="head">
+            <h2>Events</h2>
+            <p id="event-state" class="muted" role="status"></p>
+          </div>
+          <div id="events">
+            <button data-event="fireworks" data-icon="firework_rocket"><span>Feuerwerk<small>Über allen, die online sind.</small></span></button>
+            <button data-event="treasure" data-icon="chest"><span>Schatzsuche<small>Versteckt eine Truhe. Alle sehen, ob es wärmer wird.</small></span></button>
+            <button data-event="race" data-icon="golden_boots"><span>Wettrennen<small>Wer zuerst am Ort ist, gewinnt.</small></span></button>
+          </div>
+          <label id="race-goal" class="field">Ziel für das Wettrennen <select></select></label>
+          <button id="event-cancel" class="primary" hidden>Event beenden</button>
+          <p id="event-result" class="error result" role="alert"></p>
         </section>
 
         <section class="room" data-area="load">
           <div class="head"><h2>Auslastung</h2></div>
           <div class="chart" id="cpu"></div>
           <div class="chart" id="ram"></div>
+          <p id="tick" class="tick"></p>
         </section>
 
         <section class="room" data-area="restart">
@@ -165,6 +221,7 @@
 
     <nav aria-label="Bereiche">
       <button data-show="players">Spieler</button>
+      <button data-show="map">Karte</button>
       <button data-show="chat">Chat</button>
       <button data-show="world">Welt</button>
       <button data-show="server">Server</button>
@@ -196,6 +253,8 @@
       <h2 id="control-name"></h2>
       <button id="control-close">Schließen</button>
     </div>
+    <div id="inventory"></div>
+    <div id="online-only">
     <div class="actions">
       <button data-control="heal" class="primary">Heilen und satt machen</button>
       <button data-control="death-spot">Zum letzten Todesort</button>
@@ -214,10 +273,19 @@
         <button>Hinbringen</button>
       </div>
     </form>
+    <form data-control="place">
+      <h3>Zu einem Ort</h3>
+      <div class="command">
+        <select name="value" aria-label="Zu welchem Ort" required></select>
+        <button>Hinbringen</button>
+      </div>
+    </form>
     <form data-control="give">
       <h3>Item geben</h3>
+      <input id="item-search" type="search" placeholder="Suchen, z. B. Eichentreppe" aria-label="Item suchen" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div id="items" role="group" aria-label="Gefundene Items"></div>
       <div class="command">
-        <select name="value" aria-label="Item" id="items"></select>
+        <output id="item-picked"></output>
         <input name="count" type="number" min="1" max="64" value="1" aria-label="Anzahl" required>
         <button>Geben</button>
       </div>
@@ -235,6 +303,7 @@
       </div>
     </form>
     <button data-control="clear-effects">Alle Effekte entfernen</button>
+    </div>
     <p id="control-result" class="result" role="status"></p>
   </dialog>
 </body>

@@ -1,9 +1,15 @@
 import { chatEvent } from './chat.js';
-import { blockHeading, createScene, faceCanvas, iconCanvas, paintGround } from './scene.js';
+import { ITEM_IDS, ITEM_LABELS, itemCanvas, itemLabel } from './items.js';
+import { createMapView, PLACE_COLORS } from './map.js';
+import { blockHeading, createScene, faceCanvas, iconCanvas, paintGround, podiumCanvas } from './scene.js';
 
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 5000;
 const WORLD_MS = 30_000;
+const RANKING_MS = 60_000;
+// So lange nach dem Verbinden kommen noch alte Zeilen aus dem Log.
+const REPLAY_MS = 2500;
+const MAX_FOUND = 60;
 const MAX_CHAT = 300;
 const MAX_LINES = 1000;
 const HISTORY_MS = 10 * 60_000;
@@ -38,7 +44,7 @@ let status;
 let world = null;
 let worldAsked = 0;
 let countdownEnd = 0;
-const scene = createScene($('scene'), $('tags'));
+const scene = createScene($('scene'), $('tags'), (name) => openControl(name));
 
 async function api(path, body) {
   const res = await fetch(`/api/${path}`, body && {
@@ -138,6 +144,8 @@ function render() {
   const { label, word, light } = busy ? ACTIONS[busy] : STATES[state];
   const working = Boolean(busy) || state === 'starting';
   showProblems(problems);
+  // Solange der Server läuft, zeigt der Himmel die Uhrzeit und das Wetter im Spiel.
+  if (state !== 'online' || busy) scene({ ticks: null, weather: 'clear' });
   scene({ word, light, busy: working, grass: word === 'ONLINE', players: status.players });
   if ($('state').textContent !== label) $('state').textContent = label;
   $('state').dataset.state = busy ? 'busy' : state;
@@ -164,6 +172,10 @@ function render() {
   if (state !== 'online') worldAsked = 0;
   else if (Date.now() - worldAsked > WORLD_MS) loadWorld();
   renderWorld();
+  renderTick();
+  renderEvents();
+  loadMap();
+  if (Date.now() - rankingAsked > RANKING_MS) loadRanking();
 }
 
 // Verlauf der letzten Minuten, nur aus den Abfragen dieser offenen Seite.
@@ -277,12 +289,9 @@ function renderPlayers() {
       ...(online.includes(name) ? ['kick'] : []),
       banned.includes(name) ? 'pardon' : 'ban',
     ];
-    if (online.includes(name)) {
-      const button = element('button', 'Steuern', 'primary');
-      button.disabled = !running;
-      button.addEventListener('click', () => openControl(name));
-      actions.append(button);
-    }
+    const control = online.includes(name) ? element('button', 'Steuern', 'primary') : element('button', 'Inventar ansehen');
+    control.addEventListener('click', () => openControl(name));
+    actions.append(control);
     for (const action of offered) {
       const button = element('button', PLAYER_ACTIONS[action].label, PLAYER_ACTIONS[action].danger ? 'danger' : '');
       button.disabled = !running;
@@ -419,27 +428,39 @@ $('schedule-form').addEventListener('submit', async (event) => {
 });
 $('schedule-form').enabled.addEventListener('change', () => $('schedule-form').requestSubmit());
 
+function ruleRow({ id, label, hint, min, max }) {
+  const row = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', label);
+  input.dataset.rule = id;
+  if (min === undefined) {
+    input.type = 'checkbox';
+    input.setAttribute('role', 'switch');
+    input.addEventListener('change', () => changeWorld({ set: 'rule', value: id, on: input.checked }, `${label}: ${input.checked ? 'an' : 'aus'}.`));
+  } else {
+    Object.assign(input, { type: 'number', min, max, required: true });
+    input.addEventListener('change', () => { if (input.reportValidity()) changeWorld({ set: 'rule', value: id, number: Number(input.value) }, `${label}: ${input.value}.`); });
+  }
+  if (hint) text.append(element('small', hint));
+  row.append(input, text);
+  return row;
+}
+
+$('rule-search').addEventListener('input', () => {
+  const wanted = $('rule-search').value.trim().toLowerCase();
+  for (const row of $('rules').querySelectorAll('.switch')) row.classList.toggle('filtered', !`${row.textContent} ${row.firstChild.dataset.rule}`.toLowerCase().includes(wanted));
+});
+$('reset-rules').addEventListener('click', async () => {
+  if (await confirmAction('Alle Spielregeln zurücksetzen?', 'Jede Regel bekommt wieder den Wert, den eine neue Welt hat. An der Welt selbst ändert sich nichts.', 'Zurücksetzen')) changeWorld({ set: 'reset-rules' }, 'Alle Spielregeln stehen wieder auf Standard.');
+});
+
 async function loadCatalog() {
   if ($('rules').childElementCount) return;
   try {
-    const { items, effects, rules } = await api('minecraft/catalog');
-    const option = ([id, label]) => new Option(label, id);
-    $('items').replaceChildren(...Object.entries(items).map(([label, list]) => {
-      const group = document.createElement('optgroup');
-      group.label = label;
-      group.append(...list.map(option));
-      return group;
-    }));
-    $('effects').replaceChildren(...effects.map(option));
-    $('rules').replaceChildren(...rules.map(({ id, label, hint }) => {
-      const row = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', label);
-      input.type = 'checkbox';
-      input.setAttribute('role', 'switch');
-      input.dataset.rule = id;
-      input.addEventListener('change', () => changeWorld({ set: 'rule', value: id, on: input.checked }, `${label}: ${input.checked ? 'an' : 'aus'}.`));
-      if (hint) text.append(element('small', hint));
-      row.append(input, text);
-      return row;
+    const { effects, rules } = await api('minecraft/catalog');
+    $('effects').replaceChildren(...effects.map(([id, label]) => new Option(label, id)));
+    $('rules').replaceChildren(...rules.map(([group, list]) => {
+      const box = element('div', '', 'rule-group');
+      box.append(element('h3', group), ...list.map(ruleRow));
+      return box;
     }));
     renderWorld();
   } catch (err) {
@@ -457,11 +478,14 @@ async function loadWorld() {
 
 function renderWorld() {
   const now = $('world').disabled ? null : world;
+  if (now && !status.busy) scene({ ticks: now.time, weather: now.weather, flows: status.players.length > 0 && !now.rules.advance_time });
   const clock = (now?.time ?? 0) + 6000;
   $('world-time').textContent = now?.time == null ? '' : `Tag ${Math.floor(now.time / 24_000) + 1}, ${Math.floor(clock / 1000) % 24}:${String(Math.floor(clock % 1000 * .06)).padStart(2, '0')} Uhr`;
   for (const button of document.querySelectorAll('[data-set=difficulty]')) button.setAttribute('aria-pressed', now?.difficulty === button.dataset.value);
   for (const input of document.querySelectorAll('[data-rule]')) {
-    input.checked = Boolean(now?.rules[input.dataset.rule]);
+    const value = now?.rules[input.dataset.rule];
+    if (input.type === 'checkbox') input.checked = Boolean(value);
+    else if (input !== document.activeElement) input.value = value ?? '';
     // Regeln, die diese Minecraft-Version nicht kennt, gar nicht erst anbieten.
     input.parentElement.hidden = now?.rules[input.dataset.rule] === null;
   }
@@ -482,18 +506,272 @@ for (const button of document.querySelectorAll('[data-set]')) {
   button.addEventListener('click', () => changeWorld({ set: button.dataset.set, value: button.dataset.value }, `${button.textContent} ist eingestellt.`));
 }
 
-// Fenster zum Steuern eines Spielers
+// Karte
+let mapData = { regions: {}, players: [], places: [], event: null };
+let selection = null;
+const map = createMapView($('map'), { onPick: (next) => { selection = next; renderSide(); } });
+
+async function loadMap() {
+  // Verborgene Karte (anderer Bereich am Handy, anderer Tab) nicht abfragen, außer beim ersten Mal wegen der Orte.
+  if (mapData.loaded && (!map.visible() || document.hidden)) return;
+  try {
+    mapData = { ...await api('minecraft/map'), loaded: true };
+    map.update(mapData);
+    $('map-empty').hidden = Boolean(mapData.regions[map.dimension()]?.length);
+    renderSide();
+    renderRaceGoals();
+  } catch (err) {
+    showProblems([err.message]);
+  }
+}
+
+function setDimension(dimension, spot) {
+  map.show(dimension, spot);
+  for (const button of document.querySelectorAll('[data-dimension]')) button.setAttribute('aria-pressed', button.dataset.dimension === dimension);
+  $('map-empty').hidden = Boolean(mapData.regions[dimension]?.length);
+}
+
+function showOnMap({ dimension, x, z }) {
+  if (getComputedStyle(document.querySelector('nav')).display !== 'none') showTab('map');
+  setDimension(dimension, { x, z });
+  selection = null;
+  renderSide();
+  map.mark({ x, z });
+  document.querySelector('[data-area=map]').scrollIntoView();
+}
+for (const button of document.querySelectorAll('[data-dimension]')) {
+  button.addEventListener('click', () => { setDimension(button.dataset.dimension); selection = null; renderSide(); });
+}
+$('zoom-in').addEventListener('click', () => map.zoom(1.6));
+$('zoom-out').addEventListener('click', () => map.zoom(1 / 1.6));
+$('map-home').append(iconCanvas('target'));
+$('map-home').addEventListener('click', map.home);
+
+async function changePlaces(change, result) {
+  try {
+    mapData.places = await api('minecraft/places', change);
+    selection = null;
+    map.update(mapData);
+    renderSide();
+    renderRaceGoals();
+  } catch (err) {
+    result.textContent = err.message;
+  }
+}
+
+// Formular: einen Spieler, der online ist, an die ausgewählte Stelle bringen
+function bringForm(online, action, result) {
+  const form = element('form', ''), row = element('div', '', 'command'), select = document.createElement('select');
+  select.setAttribute('aria-label', 'Welchen Spieler hinbringen');
+  select.append(...online.map((name) => new Option(name, name)));
+  row.append(select, element('button', 'Hinbringen', 'primary'));
+  form.append(element('h3', 'Spieler hierher bringen'), row);
+  form.hidden = !online.length;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    result.className = 'result error';
+    result.textContent = 'Einen Moment …';
+    try {
+      await api('minecraft/control', { name: select.value, ...action });
+      result.className = 'result';
+      result.textContent = `${select.value} ist jetzt dort.`;
+      loadMap();
+    } catch (err) {
+      result.textContent = err.message;
+    }
+  });
+  return form;
+}
+
+function saveForm(where, result) {
+  const form = element('form', ''), name = document.createElement('input'), colors = element('div', '', 'colors');
+  Object.assign(name, { name: 'name', placeholder: 'Name, z. B. Basis', maxLength: 30, required: true, autocomplete: 'off' });
+  name.setAttribute('aria-label', 'Name des Ortes');
+  colors.setAttribute('role', 'radiogroup');
+  colors.setAttribute('aria-label', 'Farbe');
+  colors.append(...PLACE_COLORS.map((color, index) => {
+    const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'color', value: index, checked: !index });
+    input.style.setProperty('--color', color);
+    input.setAttribute('aria-label', `Farbe ${index + 1}`);
+    return input;
+  }));
+  form.append(element('h3', 'Als Ort speichern'), name, colors, element('button', 'Ort speichern', 'primary'));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    changePlaces({ add: { name: name.value, color: Number(new FormData(form).get('color')), ...where } }, result);
+  });
+  return form;
+}
+
+function placeList() {
+  const list = element('ul', '');
+  list.append(...mapData.places.map((place) => {
+    const row = element('li', ''), button = element('button', '', 'place-row'), text = element('span', place.name);
+    text.append(element('small', `${DIMENSIONS[place.dimension]}, X ${place.x}, Z ${place.z}`));
+    button.style.setProperty('--color', PLACE_COLORS[place.color]);
+    button.append(element('i', ''), text);
+    button.addEventListener('click', () => { setDimension(place.dimension, place); selection = { place }; renderSide(); });
+    row.append(button);
+    return row;
+  }));
+  return list;
+}
+
+// Neben der Karte: Liste der Orte, oder was gerade ausgewählt ist
+function renderSide() {
+  const side = $('map-side'), online = status?.state === 'online' ? status.players : [];
+  if (selection?.player && !online.includes(selection.player)) selection = null;
+  const { spot, place, player } = selection ?? {};
+  if (!changed(side, [selection, online, mapData.places])) return;
+  map.mark(spot ?? null);
+  const result = element('p', '', 'result error'), actions = element('div', '', 'actions'), back = element('button', 'Zurück');
+  result.setAttribute('role', 'alert');
+  back.addEventListener('click', () => { selection = null; renderSide(); });
+  actions.append(back);
+
+  if (spot) {
+    side.replaceChildren(element('p', `X ${spot.x}, Z ${spot.z}`, 'title'), saveForm(spot, result), bringForm(online, { action: 'spot', ...spot }, result), result, actions);
+  } else if (place) {
+    const remove = element('button', 'Ort löschen', 'danger');
+    remove.addEventListener('click', async () => {
+      if (await confirmAction(`„${place.name}“ löschen?`, 'Nur der Eintrag auf der Karte verschwindet, in der Welt ändert sich nichts.', 'Löschen')) changePlaces({ remove: place.id }, result);
+    });
+    actions.append(remove);
+    side.replaceChildren(element('p', place.name, 'title'), element('p', `${DIMENSIONS[place.dimension]}, X ${place.x}, Y ${place.y}, Z ${place.z}`, 'muted'), bringForm(online, { action: 'place', value: place.id }, result), result, actions);
+  } else if (player) {
+    const open = element('button', 'Steuern', 'primary'), title = element('p', '', 'title');
+    title.append(faceCanvas(player), player);
+    open.addEventListener('click', () => openControl(player));
+    actions.prepend(open);
+    side.replaceChildren(title, actions, saveForm({ player }, result), result);
+  } else {
+    side.replaceChildren(
+      element('p', 'Orte', 'title'),
+      mapData.places.length ? placeList() : element('p', 'Noch keine Orte gespeichert.', 'muted'),
+      element('p', 'Tippe auf die Karte, um einen Ort zu speichern oder jemanden hinzubringen.', 'muted'),
+    );
+  }
+}
+
+// Fenster zum Steuern eines Spielers, für Abwesende nur mit dem Inventar
 let controlled;
 function openControl(name) {
   controlled = name;
   const others = status.players.filter((player) => player !== name);
   $('control-name').replaceChildren(faceCanvas(name), name);
   $('control-result').textContent = '';
-  const form = document.querySelector('form[data-control=teleport]');
-  form.hidden = !others.length;
-  form.value.replaceChildren(...others.map((player) => new Option(`Zu ${player}`, player)));
-  $('control').showModal();
+  $('online-only').hidden = !status.players.includes(name) || status.state !== 'online';
+  const fill = (kind, options) => {
+    const form = document.querySelector(`form[data-control=${kind}]`);
+    form.hidden = !options.length;
+    form.value.replaceChildren(...options);
+  };
+  fill('teleport', others.map((player) => new Option(`Zu ${player}`, player)));
+  fill('place', mapData.places.map((place) => new Option(place.name, place.id)));
+  $('inventory').replaceChildren(element('p', 'Inventar wird geladen …', 'muted'));
+  if (!$('control').open) $('control').showModal();
+  loadInventory(name);
 }
+
+const DIMENSIONS = { overworld: 'Oberwelt', the_nether: 'Nether', the_end: 'Ende' };
+const MODES = { survival: 'Überleben', creative: 'Kreativ', adventure: 'Abenteuer', spectator: 'Zuschauer' };
+const ENCHANTMENTS = {
+  sharpness: 'Schärfe', smite: 'Bann', bane_of_arthropods: 'Nemesis der Gliederfüßer', knockback: 'Rückstoß', fire_aspect: 'Verbrennung', looting: 'Plünderung', sweeping_edge: 'Schwungkraft', efficiency: 'Effizienz', silk_touch: 'Behutsamkeit',
+  fortune: 'Glück', unbreaking: 'Haltbarkeit', mending: 'Reparatur', protection: 'Schutz', fire_protection: 'Feuerschutz', blast_protection: 'Explosionsschutz', projectile_protection: 'Schusssicher', feather_falling: 'Federfall', thorns: 'Dornen',
+  respiration: 'Atmung', aqua_affinity: 'Wasseraffinität', depth_strider: 'Wasserläufer', frost_walker: 'Eisläufer', soul_speed: 'Seelenläufer', swift_sneak: 'Huschen', power: 'Stärke', punch: 'Schlag', flame: 'Flamme', infinity: 'Unendlichkeit',
+  multishot: 'Mehrfachschuss', piercing: 'Durchschuss', quick_charge: 'Schnellladen', loyalty: 'Treue', impaling: 'Harpune', riptide: 'Sog', channeling: 'Entladung', luck_of_the_sea: 'Glück des Meeres', lure: 'Köder',
+  binding_curse: 'Fluch der Bindung', vanishing_curse: 'Fluch des Verschwindens', density: 'Dichte', breach: 'Durchbruch', wind_burst: 'Windstoß',
+};
+const describe = ({ id, count, name, damage, enchantments = [] }) => [
+  `${count > 1 ? `${count} × ` : ''}${name ? `„${name}“ (${itemLabel(id)})` : itemLabel(id)}`,
+  ...enchantments.map(([key, level]) => `${ENCHANTMENTS[key] ?? key} ${level}`),
+  ...(damage ? [`${damage} Mal benutzt`] : []),
+].join(', ');
+
+async function loadInventory(name) {
+  const box = $('inventory');
+  let data;
+  try {
+    data = await api('minecraft/inspect', { name });
+  } catch (err) {
+    if (controlled === name) box.replaceChildren(element('p', err.message, 'empty'));
+    return;
+  }
+  if (controlled !== name) return;
+  const detail = element('p', 'Tippe auf ein Item, um mehr zu sehen.', 'muted item-detail');
+  detail.setAttribute('role', 'status');
+  const slot = (item, label, active) => {
+    if (!item) return element('div', '', active ? 'slot active' : 'slot');
+    const button = element('button', '', `slot${active ? ' active' : ''}${item.enchantments ? ' magic' : ''}`);
+    button.type = 'button';
+    button.setAttribute('aria-label', `${label}: ${describe(item)}`);
+    button.append(itemCanvas(item.id));
+    if (item.count > 1) button.append(element('span', item.count));
+    for (const type of ['click', 'pointerenter', 'focus']) button.addEventListener(type, () => { detail.textContent = describe(item); });
+    return button;
+  };
+  const grid = (from, to, source) => {
+    const node = element('div', '', 'slots');
+    for (let i = from; i <= to; i++) node.append(slot(source[i], `Platz ${i + 1}`, source === data.inventory && i === data.selected));
+    return node;
+  };
+  const meter = (value, kind, label) => {
+    const node = element('div', '', `meter ${kind}`);
+    node.setAttribute('role', 'img');
+    node.setAttribute('aria-label', `${label}: ${(Math.ceil(value) / 2).toLocaleString('de-DE')} von 10`);
+    for (let i = 0; i < 10; i++) node.append(element('i', '', value >= i * 2 + 2 ? 'full' : value > i * 2 ? 'half' : ''));
+    return node;
+  };
+  const [x, y, z] = data.position;
+  const place = element('button', 'Auf der Karte zeigen');
+  place.addEventListener('click', () => { $('control').close(); showOnMap({ dimension: data.dimension, x, z }); });
+  const gear = element('div', '', 'slots gear');
+  gear.append(...[['head', 'Kopf'], ['chest', 'Brust'], ['legs', 'Beine'], ['feet', 'Füße'], ['offhand', 'Zweite Hand']].map(([key, label]) => slot(data.equipment[key], label)));
+  const meters = element('div', '', 'meters');
+  meters.append(meter(data.health, 'hearts', 'Leben'), meter(data.food, 'hunger', 'Hunger'));
+  const facts = element('p', `${data.online ? '' : 'Zuletzt: '}${DIMENSIONS[data.dimension] ?? data.dimension}, X ${x}, Y ${y}, Z ${z} · Level ${data.level}${MODES[data.gamemode] ? ` · ${MODES[data.gamemode]}` : ''}`);
+  const ender = element('details', '', 'fold'), chest = element('div', '');
+  chest.append(grid(0, 26, data.ender));
+  ender.append(element('summary', 'Endertruhe'), chest);
+  box.replaceChildren(meters, facts, gear, grid(9, 35, data.inventory), grid(0, 8, data.inventory), detail, ender, place);
+}
+
+// Item-Auswahl mit Suche
+let item = 'diamond';
+function pickItem(id) {
+  item = id;
+  $('item-picked').replaceChildren(itemCanvas(id), itemLabel(id));
+  for (const button of $('items').children) button.setAttribute('aria-pressed', button.dataset.item === id);
+}
+const searchable = ITEM_IDS.map((id) => ({ id, label: itemLabel(id).toLowerCase(), words: id.replaceAll('_', ' ') }));
+function findItems() {
+  const wanted = $('item-search').value.trim().toLowerCase(), parts = wanted.split(/\s+/);
+  // Treffer am Wortanfang zuerst, dann kurze Namen
+  const rank = ({ label, words }) => (label.startsWith(wanted) || words.startsWith(wanted) ? 0 : 100) + label.length;
+  const found = !wanted ? Object.keys(ITEM_LABELS) : searchable
+    .filter(({ label, words }) => parts.every((part) => label.includes(part) || words.includes(part)))
+    .sort((a, b) => rank(a) - rank(b)).slice(0, MAX_FOUND).map(({ id }) => id);
+  $('items').replaceChildren(...found.map((id) => {
+    const button = element('button', itemLabel(id));
+    button.type = 'button';
+    button.dataset.item = id;
+    button.prepend(itemCanvas(id));
+    button.addEventListener('click', () => pickItem(id));
+    return button;
+  }));
+  if (!found.length) $('items').append(element('p', 'Nichts gefunden. Deutsche und englische Namen gehen beide.', 'muted'));
+  $('items').scrollTop = 0;
+  pickItem(wanted && found.length ? found[0] : item);
+}
+$('item-search').addEventListener('input', findItems);
+// Enter in der Suche soll auswählen, nicht gleich verschenken.
+$('item-search').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  document.querySelector('form[data-control=give]').count.focus();
+});
+findItems();
+
 $('control-close').addEventListener('click', () => $('control').close());
 
 async function control(options, done) {
@@ -503,6 +781,7 @@ async function control(options, done) {
   try {
     await api('minecraft/control', { name: controlled, ...options });
     result.textContent = done;
+    loadInventory(controlled);
   } catch (err) {
     result.className = 'result error';
     result.textContent = err.message;
@@ -514,10 +793,127 @@ for (const button of document.querySelectorAll('button[data-control]')) {
 for (const form of document.querySelectorAll('form[data-control]')) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const label = form.value.selectedOptions[0].textContent, { count, duration, value } = form;
-    control({ action: form.dataset.control, value: value.value, count: count && Number(count.value), duration: duration?.value }, `${count ? `${count.value} × ` : ''}${label}: erledigt.`);
+    const { count, duration, value } = form, give = form.dataset.control === 'give';
+    const label = give ? itemLabel(item) : value.selectedOptions[0].textContent;
+    control({ action: form.dataset.control, value: give ? item : value.value, count: count && Number(count.value), duration: duration?.value }, `${count ? `${count.value} × ` : ''}${label}: erledigt.`);
   });
 }
+
+// Bestenliste
+const RANKINGS = {
+  time: { label: 'Spielzeit', text: (v) => v < 3600 ? `${Math.round(v / 60)} Min` : `${Math.round(v / 3600).toLocaleString('de-DE')} Std` },
+  kills: { label: 'Monster', text: (v) => v.toLocaleString('de-DE') },
+  diamonds: { label: 'Diamanten', text: (v) => v.toLocaleString('de-DE') },
+  distance: { label: 'Gelaufen', text: (v) => v < 1000 ? `${Math.round(v)} m` : `${(v / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} km` },
+  blocks: { label: 'Abgebaut', text: (v) => v.toLocaleString('de-DE') },
+  deaths: { label: 'Tode', text: (v) => v.toLocaleString('de-DE') },
+};
+let ranking = [], rankingKind = 'time', rankingAsked = 0;
+for (const [kind, { label }] of Object.entries(RANKINGS)) {
+  const button = element('button', label);
+  button.setAttribute('aria-pressed', kind === rankingKind);
+  button.addEventListener('click', () => {
+    rankingKind = kind;
+    for (const other of $('ranking-kind').children) other.setAttribute('aria-pressed', other === button);
+    renderRanking();
+  });
+  $('ranking-kind').append(button);
+}
+
+async function loadRanking() {
+  rankingAsked = Date.now();
+  try {
+    ranking = await api('minecraft/stats');
+    renderRanking();
+  } catch (err) {
+    showProblems([err.message]);
+  }
+}
+
+function renderRanking() {
+  const { text } = RANKINGS[rankingKind], box = $('ranking');
+  const sorted = ranking.toSorted((a, b) => b[rankingKind] - a[rankingKind] || a.name.localeCompare(b.name));
+  if (!changed(box, [rankingKind, sorted])) return;
+  if (!sorted.length) return box.replaceChildren(element('p', 'Sobald jemand gespielt hat, steht hier das Treppchen.', 'empty'));
+  const names = element('div', '', 'podium-names');
+  // Reihenfolge wie auf dem Treppchen
+  for (const place of [1, 0, 2]) {
+    const entry = sorted[place], cell = element('p', '');
+    if (entry) cell.append(element('span', `${place + 1}. Platz`, 'sr'), element('b', entry.name), element('span', text(entry[rankingKind])));
+    names.append(cell);
+  }
+  const rest = element('ol', ''), best = sorted[0][rankingKind] || 1;
+  rest.start = 4;
+  rest.append(...sorted.slice(3).map((entry) => {
+    const row = element('li', ''), bar = element('i', '');
+    bar.style.width = `${entry[rankingKind] / best * 100}%`;
+    row.append(faceCanvas(entry.name), element('b', entry.name), element('span', text(entry[rankingKind])), bar);
+    return row;
+  }));
+  box.replaceChildren(podiumCanvas(sorted.slice(0, 3).map(({ name }) => name)), names, ...(sorted.length > 3 ? [rest] : []));
+}
+
+// Events
+const EVENTS = { treasure: 'Schatzsuche läuft', race: 'Wettrennen läuft' };
+const raceGoal = $('race-goal').querySelector('select');
+async function sendEvent(name) {
+  $('event-result').textContent = '';
+  try {
+    await api('minecraft/event', { name, ...(name === 'race' && { place: raceGoal.value }) });
+    if (name !== 'cancel') scene.react({ kind: 'fireworks' });
+  } catch (err) {
+    $('event-result').textContent = err.message;
+  }
+  poll();
+}
+for (const button of document.querySelectorAll('[data-event]')) {
+  button.prepend(itemCanvas(button.dataset.icon));
+  button.addEventListener('click', () => { button.disabled = true; sendEvent(button.dataset.event); });
+}
+$('event-cancel').addEventListener('click', () => sendEvent('cancel'));
+
+function renderEvents() {
+  const { event, players, state } = status, possible = state === 'online' && players.length > 0 && !event;
+  for (const button of document.querySelectorAll('[data-event]')) button.disabled = !possible || (button.dataset.event === 'race' && !mapData.places.length);
+  const text = event ? `${EVENTS[event.name]}, noch ${Math.ceil(event.left / 60_000)} Min` : state === 'online' && !players.length ? 'Geht, sobald jemand online ist.' : '';
+  if ($('event-state').textContent !== text) $('event-state').textContent = text;
+  $('event-cancel').hidden = !event;
+}
+
+function renderRaceGoals() {
+  if (!changed(raceGoal, mapData.places)) return;
+  const before = raceGoal.value;
+  raceGoal.replaceChildren(...(mapData.places.length ? mapData.places.map((place) => new Option(place.name, place.id)) : [new Option('Speichere zuerst einen Ort auf der Karte', '')]));
+  if (mapData.places.some((place) => place.id === before)) raceGoal.value = before;
+  renderEvents();
+}
+
+function renderTick() {
+  const { tickMs } = status;
+  // Ab 50 ms je Tick schafft der Server seine 20 Ticks pro Sekunde nicht mehr.
+  const [load, word] = tickMs < 35 ? ['good', 'flüssig'] : tickMs < 50 ? ['warn', 'knapp'] : ['bad', 'ruckelt'];
+  const text = tickMs === null ? '' : `Spieltempo: ${word} (${tickMs.toLocaleString('de-DE')} von 50 ms je Tick)`;
+  if ($('tick').textContent !== text) $('tick').textContent = text;
+  $('tick').dataset.load = load;
+}
+
+// Ältere Logs erst laden, wenn jemand sie aufklappt.
+$('logfiles').addEventListener('toggle', async () => {
+  if (!$('logfiles').open) return;
+  const list = $('logfiles').querySelector('ul');
+  try {
+    list.replaceChildren(...(await api('minecraft/logfiles')).map(({ name, size, time }) => {
+      const row = element('li', ''), link = element('a', name);
+      link.href = `/api/minecraft/logfile?file=${encodeURIComponent(name)}`;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      row.append(link, element('span', `${new Date(time).toLocaleDateString('de-DE')}, ${Math.ceil(size / 1024).toLocaleString('de-DE')} KB`, 'muted'));
+      return row;
+    }));
+  } catch (err) {
+    list.replaceChildren(element('li', err.message, 'error'));
+  }
+});
 
 function addChat(event) {
   const chat = $('chat');
@@ -577,11 +973,16 @@ function openLog() {
   logSource?.close();
   const source = logSource = new EventSource('/api/minecraft/logs');
   // Nach jedem Verbinden schickt der Server die letzten Zeilen neu.
-  source.onopen = () => { $('log').replaceChildren(); $('chat').replaceChildren(); };
+  let connected = Infinity;
+  source.onopen = () => { connected = Date.now(); $('log').replaceChildren(); $('chat').replaceChildren(); };
   source.onmessage = (event) => {
     addLine(event.data);
     const chat = chatEvent(event.data);
-    if (chat) addChat(chat);
+    if (!chat) return;
+    addChat(chat);
+    if (Date.now() - connected < REPLAY_MS) return;
+    if (['joined', 'left'].includes(chat.kind)) poll().then(() => scene.react(chat));
+    else scene.react(chat);
   };
   source.onerror = () => {
     if (source.readyState !== EventSource.CLOSED) return;
@@ -639,8 +1040,8 @@ for (const button of document.querySelectorAll('[data-show]')) {
   button.prepend(iconCanvas(button.dataset.show));
   button.addEventListener('click', () => {
     showTab(button.dataset.show);
-    // Chat und Konsole brauchen am Handy die ganze Höhe.
-    if (['chat', 'console'].includes(button.dataset.show)) document.querySelector(`[data-area=${button.dataset.show}]`).scrollIntoView();
+    // Karte, Chat und Konsole brauchen am Handy die ganze Höhe.
+    if (['map', 'chat', 'console'].includes(button.dataset.show)) document.querySelector(`[data-area=${button.dataset.show}]`).scrollIntoView();
     else scrollTo(0, 0);
   });
 }

@@ -1,15 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { createGunzip } from 'node:zlib';
+import { ITEM_IDS } from '../../public/items.js';
 import { createDocker } from '../docker.js';
 import { UserError } from '../errors.js';
+import { createEvents } from '../events.js';
+import { createMap, DIMENSIONS } from '../map.js';
 import { ping } from '../ping.js';
+import { createPlayers, parsePlayer } from '../players.js';
 import { createRcon } from '../rcon.js';
 import { createRestarter } from '../restart.js';
-import { DIFFICULTIES, EFFECTS, EFFECT_DURATIONS, GAMEMODES, ITEMS, ITEM_LABELS, MAX_COUNT, RULES, TIMES, WEATHER } from './catalog.js';
+import { createStore } from '../store.js';
+import { DIFFICULTIES, EFFECTS, EFFECT_DURATIONS, GAMEMODES, MAX_COUNT, RULES, RULE_GROUPS, TIMES, WEATHER } from './catalog.js';
 
 const ACTIONS = ['start', 'stop', 'restart'];
 
@@ -26,6 +33,9 @@ const PLAYER_COMMANDS = {
 const WRITING_MS = 15_000;
 const BACKUP_TIMEOUT_MS = 8 * 60_000;
 const DAY = 24_000;
+const MAX_PLACES = 100;
+const PLACE_COLORS = 6;
+const LOG_FILE = /^[\w-][\w.-]*\.log(\.gz)?$/;
 // So beginnen oder enden die Antworten von Minecraft, wenn ein Befehl nicht geklappt hat.
 const FAILED = /^(No |Unable|Can't|Unknown|Incorrect|Invalid|Expected|Target has no|Time marker|Found no)|<--\[HERE\]/;
 
@@ -39,6 +49,17 @@ function pick(list, value) {
   return value;
 }
 
+// Text, den jemand eintippt und der im Spiel landet
+function plainText(text, max, message) {
+  if (typeof text !== 'string' || !text.trim() || text.length > max || /[\p{Cc}\p{Cs}§]/u.test(text)) throw new UserError(400, message);
+  return text.trim();
+}
+
+function coordinate(value) {
+  if (!Number.isInteger(value) || Math.abs(value) > 29_999_984) throw new UserError(400, 'Diese Koordinaten gibt es nicht.');
+  return value;
+}
+
 function playerName(name) {
   if (typeof name !== 'string' || !/^\w{1,16}$/.test(name)) throw new UserError(400, 'Das ist kein gültiger Minecraft-Name.');
   return name;
@@ -48,6 +69,16 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
   const docker = createDocker(dockerUrl, container);
   const backupDocker = createDocker(dockerUrl, backupContainer);
   const rcon = createRcon({ host, port: rconPort, password: rconPassword });
+  const worldDir = join(dataDir, 'world');
+  const map = createMap({ worldDir, cacheDir: join(stateDir, 'map') });
+  const files = createPlayers({ dataDir });
+  const places = createStore(join(stateDir, 'places.json'), []);
+  const events = createEvents({
+    run: async (command) => (await run(command)).answer,
+    positions,
+    announce,
+    onError: (err) => console.error(err),
+  });
   let busy = null;
   let lastError = null;
   let backupRequested = null;
@@ -91,9 +122,11 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     const [inspect, game] = await Promise.allSettled([docker.inspect(), ping({ host, port: gamePort })]);
     const running = inspect.value?.State.Running;
     const online = game.status === 'fulfilled';
-    const [stats, list, known, saved] = await Promise.allSettled([
+    if (inspect.value && !running) events.forget();
+    const [stats, list, tick, known, saved] = await Promise.allSettled([
       running ? docker.stats() : null,
       online ? rcon('list') : null,
+      online ? rcon('tick query') : null,
       lists(),
       backups(),
     ]);
@@ -112,6 +145,8 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
       startedAt: running ? inspect.value.State.StartedAt : null,
       game: game.value ?? null,
       stats: stats.value ?? null,
+      tickMs: tick.value ? Number(tick.value.match(/per tick: ([\d.]+) ?ms/)?.[1] ?? NaN) || null : null,
+      event: events.state(),
       players: list.value ? parsePlayers(list.value) : [],
       ...(known.value ?? { whitelist: [], ops: [], banned: [] }),
       backups: saved.value ?? null,
@@ -160,7 +195,7 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     teleport: (name, { value }) => must(`tp ${name} ${playerName(value)}`),
     give(name, { value, count }) {
       if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) throw new UserError(400, `Die Anzahl muss zwischen 1 und ${MAX_COUNT} liegen.`);
-      return must(`give ${name} minecraft:${pick(Object.keys(ITEM_LABELS), value)} ${count}`);
+      return must(`give ${name} minecraft:${pick(ITEM_IDS, value)} ${count}`);
     },
     effect: (name, { value, duration }) => must(`effect give ${name} minecraft:${pick(Object.keys(EFFECTS), value)} ${pick(EFFECT_DURATIONS, duration)} ${EFFECTS[value].level} true`),
     async heal(name) {
@@ -183,6 +218,104 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     },
   };
 
+  const tp = (name, { dimension, x, y, z }) => must(`execute in minecraft:${dimension} run tp ${name} ${x + .5} ${y} ${z + .5}`);
+  Object.assign(CONTROLS, {
+    place: (name, { value }) => tp(name, findPlace(value)),
+    spot: async (name, spot) => tp(name, await ground(spot)),
+  });
+
+  // Der oberste Block an dieser Stelle, auf dem man sicher stehen kann.
+  async function ground({ dimension, x, z }) {
+    const top = await map.surface(pick(DIMENSIONS, dimension), coordinate(x), coordinate(z));
+    if (!top) throw new UserError(409, 'Dort war noch niemand, die Karte kennt den Boden nicht.');
+    if (top.lava) throw new UserError(409, 'Dort ist Lava.');
+    return { dimension, x, y: top.y + 1, z };
+  }
+
+  function findPlace(id) {
+    const place = places.get().find((entry) => entry.id === id);
+    if (!place) throw new UserError(404, 'Diesen Ort gibt es nicht mehr.');
+    return place;
+  }
+
+  async function positions() {
+    const online = parsePlayers((await run('list')).answer);
+    const list = await Promise.all(online.map(async (name) => {
+      const [position, dimension] = await Promise.all(['Pos', 'Dimension'].map(async (path) => (await run(`data get entity ${name} ${path}`)).answer));
+      const [x, y, z] = position.match(/-?[\d.]+(?:E-?\d+)?(?=d)/g) ?? [];
+      const [, where] = dimension.match(/"minecraft:(\w+)"$/) ?? [];
+      return z && where ? { name, dimension: where, x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) } : null;
+    }));
+    return list.filter(Boolean);
+  }
+
+  async function getMap() {
+    const online = await ping({ host, port: gamePort }).catch(() => null);
+    const [regions, players] = await Promise.all([map.regions(), online ? positions().catch(() => []) : []]);
+    return { regions, players, places: places.get(), event: events.state() };
+  }
+
+  async function tile(req, res) {
+    const query = new URL(req.url, 'http://panel').searchParams;
+    const [x, z] = ['x', 'z'].map((key) => coordinate(/^-?\d{1,5}$/.test(query.get(key)) ? Number(query.get(key)) : NaN));
+    const image = await map.tile(pick(DIMENSIONS, query.get('dimension')), x, z);
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': image.length });
+    res.end(image);
+  }
+
+  async function changePlaces({ remove, add }) {
+    if (remove !== undefined) {
+      const { id } = findPlace(remove);
+      places.set(places.get().filter((entry) => entry.id !== id));
+      return places.get();
+    }
+    if (!add || typeof add !== 'object') throw new UserError(400, 'Der Ort fehlt.');
+    const name = plainText(add.name, 30, 'Der Name ist leer, länger als 30 Zeichen oder enthält Sonderzeichen.');
+    if (!Number.isInteger(add.color) || add.color < 0 || add.color >= PLACE_COLORS) throw new UserError(400, 'Diese Farbe gibt es nicht.');
+    let spot;
+    if (add.player === undefined) {
+      spot = await ground(add);
+    } else {
+      const player = playerName(add.player);
+      spot = (await positions()).find((entry) => entry.name === player);
+      if (!spot) throw new UserError(409, 'Der Spieler ist gerade nicht online.');
+    }
+    if (places.get().length >= MAX_PLACES) throw new UserError(409, `Mehr als ${MAX_PLACES} Orte gehen nicht.`);
+    places.set([...places.get(), { id: randomUUID(), name, color: add.color, dimension: spot.dimension, x: spot.x, y: spot.y, z: spot.z }]);
+    return places.get();
+  }
+
+  async function inspect({ name }) {
+    const { answer } = await run(`data get entity ${playerName(name)}`).catch(() => ({ answer: '' }));
+    if (answer.startsWith(`${name} has the following entity data: {`)) return { online: true, ...parsePlayer(answer) };
+    return { online: false, ...await files.saved(name) };
+  }
+
+  async function event({ name, place }) {
+    if (name === 'cancel') await events.cancel();
+    else await events.start(pick(['fireworks', 'treasure', 'race'], name), name === 'race' ? findPlace(place) : undefined);
+    return { ok: true };
+  }
+
+  async function logFiles() {
+    const names = (await readdir(join(dataDir, 'logs')).catch(() => [])).filter((name) => LOG_FILE.test(name));
+    const list = await Promise.all(names.map(async (name) => {
+      const { size, mtimeMs } = await stat(join(dataDir, 'logs', name));
+      return { name, size, time: mtimeMs };
+    }));
+    return list.sort((a, b) => b.time - a.time);
+  }
+
+  async function logFile(req, res) {
+    const name = new URL(req.url, 'http://panel').searchParams.get('file');
+    if (!(await logFiles()).some((file) => file.name === name)) throw new UserError(404, 'Dieses Log gibt es nicht mehr.');
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    const steps = [createReadStream(join(dataDir, 'logs', name)), ...(name.endsWith('.gz') ? [createGunzip()] : []), res];
+    await pipeline(steps).catch((err) => {
+      if (err.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw err;
+    });
+  }
+
   async function control({ name, action, ...options }) {
     if (!Object.hasOwn(CONTROLS, action)) throw new UserError(400, 'Unbekannte Aktion.');
     await CONTROLS[action](playerName(name), options);
@@ -191,13 +324,13 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
 
   async function world() {
     const ask = async (command, pattern) => (await run(command)).answer.match(pattern)?.[1] ?? null;
-    const rules = {};
-    for (const [id, { on }] of Object.entries(RULES)) {
+    const weather = async (kind) => (await run(`execute if predicate {"condition":"minecraft:weather_check","${kind}":true}`)).answer.startsWith('Test passed');
+    const rules = Object.fromEntries(await Promise.all(Object.entries(RULES).map(async ([id, { on }]) => {
       const value = await ask(`gamerule ${id}`, /set to (\S+)$/);
-      rules[id] = value && value === on;
-    }
+      return [id, value && (on ? value === on : Number(value))];
+    })));
     const time = await ask('time query time', /at (\d+) tick/);
-    return { rules, time: time && Number(time), difficulty: (await ask('difficulty', /is (\w+)$/))?.toLowerCase() ?? null };
+    return { rules, weather: await weather('thundering') ? 'thunder' : await weather('raining') ? 'rain' : 'clear', time: time && Number(time), difficulty: (await ask('difficulty', /is (\w+)$/))?.toLowerCase() ?? null };
   }
 
   const WORLD = {
@@ -213,10 +346,21 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
       const { answer } = await run(`difficulty ${pick(DIFFICULTIES, value)}`);
       if (!/already/.test(answer)) check(answer);
     },
-    rule({ value, on }) {
+    rule({ value, on, number }) {
       const rule = RULES[pick(Object.keys(RULES), value)];
+      if (!rule.on) {
+        if (!Number.isInteger(number) || number < rule.min || number > rule.max) throw new UserError(400, `Der Wert muss zwischen ${rule.min} und ${rule.max} liegen.`);
+        return must(`gamerule ${value} ${number}`);
+      }
       if (typeof on !== 'boolean') throw new UserError(400, 'An oder aus fehlt.');
       return must(`gamerule ${value} ${on ? rule.on : rule.off}`);
+    },
+    async 'reset-rules'() {
+      for (const [id, { standard }] of Object.entries(RULES)) {
+        const { answer } = await run(`gamerule ${id}`);
+        // Regeln, die diese Version nicht kennt, überspringen.
+        if (/set to \S+$/.test(answer) && !answer.endsWith(` ${standard}`)) await must(`gamerule ${id} ${standard}`);
+      }
     },
   };
 
@@ -239,8 +383,8 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
 
   async function message({ text, big }) {
     const max = big ? 80 : 200;
-    if (typeof text !== 'string' || !text.trim() || text.length > max || /[\p{Cc}\p{Cs}§]/u.test(text)) throw new UserError(400, `Die Nachricht ist leer, länger als ${max} Zeichen oder enthält Sonderzeichen, die Minecraft nicht kennt.`);
-    await announce(text.trim(), Boolean(big));
+    const clean = plainText(text, max, `Die Nachricht ist leer, länger als ${max} Zeichen oder enthält Sonderzeichen, die Minecraft nicht kennt.`);
+    await announce(clean, Boolean(big));
     return { ok: true };
   }
 
@@ -338,10 +482,17 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     'POST schedule': schedule,
     'POST backup': backup,
     'GET catalog': () => ({
-      items: Object.fromEntries(Object.entries(ITEMS).map(([group, items]) => [group, Object.entries(items)])),
       effects: Object.entries(EFFECTS).map(([id, { label }]) => [id, label]),
-      rules: Object.entries(RULES).map(([id, { label, hint }]) => ({ id, label, hint })),
+      rules: Object.entries(RULE_GROUPS).map(([group, rules]) => [group, Object.entries(rules).map(([id, { label, hint, min, max }]) => ({ id, label, hint, min, max }))]),
     }),
+    'GET map': getMap,
+    'GET stats': files.stats,
+    'GET logfiles': logFiles,
+    'POST places': changePlaces,
+    'POST inspect': inspect,
+    'POST event': event,
+    'STREAM tile': tile,
+    'STREAM logfile': logFile,
     'STREAM download': download,
     'STREAM logs': logs,
   };
