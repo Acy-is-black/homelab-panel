@@ -235,13 +235,13 @@ await post('minecraft/action', { name: 'restart' });
 await until('Einstellung gilt', (s) => !s.busy && s.state === 'online' && s.game.max === 7 && s.game.motd === 'Testserver');
 assert.deepEqual([(await setting('view-distance')).value, (await setting('allow-flight')).value, (await setting('gamemode')).value], [8, true, 'adventure']);
 
-// Resets und Zurückspielen. Ein Block zeigt, welche Welt gerade da ist. Obsidian, denn andere Blöcke zerstört der Drache.
+// Resets und Zurückspielen. Ein Block zeigt, welche Welt gerade da ist. Obsidian zerstört der Drache nicht, und bei 0 0 entsteht sein Portal.
 const say = async (command) => (await post('minecraft/command', { command })).answer;
-const there = async (dimension) => /passed/.test(await say(`execute in minecraft:${dimension} if block 0 100 0 minecraft:obsidian`));
+const there = async (dimension) => /passed/.test(await say(`execute in minecraft:${dimension} if block 12 100 12 minecraft:obsidian`));
 const mark = async (dimension) => {
   await say(`execute in minecraft:${dimension} run forceload add 0 0`);
   await new Promise((r) => setTimeout(r, 5000));
-  assert.match(await say(`execute in minecraft:${dimension} run setblock 0 100 0 minecraft:obsidian`), /Changed/);
+  assert.match(await say(`execute in minecraft:${dimension} run setblock 12 100 12 minecraft:obsidian`), /Changed/);
 };
 const reload = async (dimension) => { await say(`execute in minecraft:${dimension} run forceload add 0 0`); await new Promise((r) => setTimeout(r, 5000)); };
 const reset = async (kind, confirm, options = {}) => {
