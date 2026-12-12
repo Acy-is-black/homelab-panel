@@ -111,6 +111,15 @@
           <p id="message-result" class="error result" role="alert"></p>
         </section>
 
+        <section class="room" data-area="settings">
+          <div class="head"><h2>Einstellungen</h2></div>
+          <form id="settings-form">
+            <div id="settings"></div>
+            <button id="settings-save" class="primary">Speichern</button>
+          </form>
+          <p id="settings-result" class="muted result" role="status"></p>
+        </section>
+
         <section class="room" data-area="console">
           <div class="head">
             <h2>Konsole</h2>
@@ -216,6 +225,31 @@
           <ul id="backups"></ul>
           <p id="no-backups" class="empty" hidden>Noch kein Backup. Mit „Backup jetzt“ legst du das erste an.</p>
         </section>
+
+        <section class="room" data-area="reset">
+          <div class="head"><h2>Zurücksetzen</h2></div>
+          <p class="muted">Vorher wird immer ein Backup gemacht. Der Server geht dabei kurz aus.</p>
+          <div id="resets">
+            <button data-reset="nether"><span>Nether zurücksetzen<small>Wird neu erzeugt. Oberwelt und Ende bleiben.</small></span></button>
+            <button data-reset="end"><span>Ende zurücksetzen<small>Mit neuem Drachen und neuen Endstädten.</small></span></button>
+            <button data-reset="world" class="danger"><span>Neue Welt<small>Alles fängt von vorn an.</small></span></button>
+          </div>
+          <form id="reset-player">
+            <h3>Einen Spieler zurücksetzen</h3>
+            <div class="command">
+              <select name="player" aria-label="Welcher Spieler" required></select>
+              <button>Zurücksetzen</button>
+            </div>
+          </form>
+          <details id="old-worlds" class="fold" hidden>
+            <summary>Alte Welten</summary>
+            <div>
+              <p class="muted">Was ersetzt wurde, bleibt hier zur Sicherheit liegen. Lösche es, wenn du es nicht mehr brauchst.</p>
+              <ul></ul>
+            </div>
+          </details>
+          <p id="reset-result" class="error result" role="alert"></p>
+        </section>
       </div>
     </main>
 
@@ -240,6 +274,9 @@
           <option value="300">In 5 Minuten, mit Warnung im Spiel</option>
           <option value="600">In 10 Minuten, mit Warnung im Spiel</option>
         </select>
+      </label>
+      <label id="confirm-typed" class="field"><span>Tippe zur Bestätigung „<b id="confirm-word"></b>“ ein</span>
+        <input id="confirm-input" autocomplete="off" autocapitalize="off" spellcheck="false">
       </label>
       <div class="actions">
         <button value="no" autofocus>Abbrechen</button>

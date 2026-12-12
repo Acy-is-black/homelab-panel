@@ -26,6 +26,11 @@ const ACTIONS = {
   restart: { label: 'Wird neu gestartet …', word: 'NEUSTART', light: .5, title: 'Server neu starten?', yes: 'Neu starten' },
   stop: { label: 'Wird gestoppt …', word: 'STOPPT', light: .35, title: 'Server stoppen?', yes: 'Stoppen' },
 };
+// Schritte beim Zurückspielen und Zurücksetzen
+const STEPS = {
+  backup: 'Backup wird gemacht …', check: 'Backup wird geprüft …', unpack: 'Welt wird ausgepackt …', stop: 'Server stoppt …',
+  swap: 'Welt wird getauscht …', start: 'Server startet …', undo: 'Alter Stand kommt zurück …',
+};
 const COUNTDOWNS = { restart: 'Neustart in', stop: 'Stoppt in' };
 const PLAYER_ACTIONS = {
   'whitelist-add': { label: 'Auf die Whitelist' },
@@ -131,6 +136,7 @@ function showProblems(list) {
   if ($('problems').textContent !== list.join('\n')) $('problems').textContent = list.join('\n');
 }
 
+const megabytes = (bytes) => `${(bytes / 2 ** 20).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
 const gigabytes = (bytes) => (bytes / 2 ** 30).toLocaleString('de-DE', { maximumFractionDigits: 1 });
 
 function duration(since) {
@@ -141,7 +147,7 @@ function duration(since) {
 
 function render() {
   const { state, busy, game, stats, startedAt, problems } = status;
-  const { label, word, light } = busy ? ACTIONS[busy] : STATES[state];
+  const { label, word, light } = status.job ? { label: STEPS[status.job.step], word: 'UMBAU', light: .35 } : busy ? ACTIONS[busy] : STATES[state];
   const working = Boolean(busy) || state === 'starting';
   showProblems(problems);
   // Solange der Server läuft, zeigt der Himmel die Uhrzeit und das Wetter im Spiel.
@@ -176,7 +182,13 @@ function render() {
   renderEvents();
   loadMap();
   if (Date.now() - rankingAsked > RANKING_MS) loadRanking();
+  for (const button of document.querySelectorAll('#settings-save, [data-reset], #reset-player button, #backups button, #old-worlds button')) button.disabled = !ready();
+  // Nach jedem Start, Stopp oder Reset kann sich hier etwas geändert haben.
+  if (changed($('settings'), [state, busy])) { loadSettings(); loadResets(); }
 }
+
+// Nichts läuft gerade, das sich mit einem Reset in die Quere käme.
+const ready = () => !status.busy && !status.countdown && !status.backups?.running && ['online', 'offline'].includes(status.state);
 
 // Verlauf der letzten Minuten, nur aus den Abfragen dieser offenen Seite.
 const samples = [];
@@ -333,14 +345,18 @@ function renderBackups() {
     const item = document.createElement('li');
     item.append(
       element('span', new Date(time).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })),
-      element('span', `${(size / 2 ** 20).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`, 'muted'),
+      element('span', megabytes(size), 'muted'),
     );
     if (!index && backups.running) return item;
     const link = element('a', 'Laden', 'button');
     link.href = `/api/minecraft/download?file=${encodeURIComponent(name)}`;
     link.download = name;
-    link.setAttribute('aria-label', `Backup vom ${item.firstChild.textContent} herunterladen`);
-    item.append(link);
+    const when = item.firstChild.textContent, back = element('button', 'Zurückspielen');
+    link.setAttribute('aria-label', `Backup vom ${when} herunterladen`);
+    back.setAttribute('aria-label', `Backup vom ${when} zurückspielen`);
+    back.disabled = !ready();
+    back.addEventListener('click', () => reset('Backup zurückspielen?', `Die Welt wird wieder so wie am ${when}. Alles, was danach gebaut wurde, ist dann weg.`, 'Zurückspielen', { kind: 'restore', file: name }));
+    item.append(link, back);
     return item;
   }));
 }
@@ -354,18 +370,136 @@ $('backup').addEventListener('click', async () => {
   }
 });
 
-// Mit "delay" fragt der Dialog auch, wann es losgehen soll, und liefert die Sekunden.
-function confirmAction(title, text, yes, delay) {
+// Mit "delay" fragt der Dialog auch, wann es losgehen soll. Mit "word" muss man dieses Wort eintippen.
+function confirmAction(title, text, yes, delay, word) {
   $('confirm-title').textContent = title;
   $('confirm-text').textContent = text;
   $('confirm-yes').textContent = yes;
   $('confirm-delay').hidden = delay === undefined;
   $('delay').value = delay ?? 0;
+  $('confirm-typed').hidden = !word;
+  $('confirm-word').textContent = word ?? '';
+  $('confirm-input').value = '';
+  $('confirm-yes').disabled = Boolean(word);
   const dialog = $('confirm');
   dialog.returnValue = '';
   dialog.showModal();
+  if (word) $('confirm-input').focus();
   return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true }));
 }
+
+const typedRight = () => $('confirm-input').value.trim().toLowerCase() === $('confirm-word').textContent.toLowerCase();
+$('confirm-input').addEventListener('input', () => { $('confirm-yes').disabled = !typedRight(); });
+// Enter würde sonst auf „Abbrechen“ drücken, die erste Taste.
+$('confirm-input').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  $('confirm-yes').click();
+});
+
+// Zurückspielen und Zurücksetzen
+async function reset(title, text, word, body) {
+  const online = status.state === 'online' && status.players.length ? `Gerade online: ${status.players.join(', ')}. Alle werden getrennt. ` : '';
+  if (!await confirmAction(title, `${online}${text} Vorher wird ein Backup gemacht.`, title.replace('?', ''), undefined, word)) return;
+  $('reset-result').textContent = '';
+  try {
+    await api('minecraft/reset', { ...body, confirm: $('confirm-input').value });
+    scrollTo({ top: 0 });
+  } catch (err) {
+    $('reset-result').textContent = err.message;
+    showProblems([err.message]);
+    return;
+  }
+  poll();
+}
+const RESETS = {
+  nether: ['Nether zurücksetzen?', 'Alles, was im Nether gebaut wurde, verschwindet, auch Portale auf der Nether-Seite. Wer gerade dort ist, sollte vorher nach Hause gehen.', 'Nether'],
+  end: ['Ende zurücksetzen?', 'Alles, was im Ende gebaut wurde, verschwindet. Wer gerade dort ist, sollte vorher nach Hause gehen.', 'Ende'],
+  world: ['Neue Welt anfangen?', 'Alle Bauten, Inventare, Erfolge, Spielregeln und die Orte auf der Karte fangen von vorn an. Whitelist und Ops bleiben.', 'Neue Welt'],
+};
+for (const button of document.querySelectorAll('[data-reset]')) {
+  button.addEventListener('click', () => reset(...RESETS[button.dataset.reset], { kind: button.dataset.reset }));
+}
+$('reset-player').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const player = event.target.player.value;
+  reset(`${player} zurücksetzen?`, `${player} verliert Inventar, Endertruhe, Level, Erfolge und Statistik und fängt am Startpunkt an. Bauten bleiben.`, player, { kind: 'player', player });
+});
+
+const OLD = { nether: 'Nether', end: 'Ende', world: 'Welt vor „Neue Welt“', player: 'Spieler', restore: 'Welt vor dem Zurückspielen' };
+function renderOld(list) {
+  $('old-worlds').hidden = !list.length;
+  $('old-worlds').querySelector('ul').replaceChildren(...list.map(({ name, kind, time, size }) => {
+    const row = element('li', ''), text = element('span', OLD[kind]), remove = element('button', 'Löschen', 'danger');
+    text.append(element('small', `${new Date(time).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}, ${megabytes(size)}`));
+    remove.disabled = !ready();
+    remove.addEventListener('click', async () => {
+      if (!await confirmAction(`„${OLD[kind]}“ löschen?`, 'Diese alte Kopie wird endgültig gelöscht. Die jetzige Welt und die Backups bleiben.', 'Löschen', undefined, 'Löschen')) return;
+      try {
+        renderOld(await api('minecraft/old', { name, confirm: $('confirm-input').value }));
+      } catch (err) {
+        $('reset-result').textContent = err.message;
+      }
+    });
+    row.append(text, remove);
+    return row;
+  }));
+}
+
+async function loadResets() {
+  try {
+    const [old, saves] = await Promise.all([api('minecraft/old'), api('minecraft/saves')]);
+    renderOld(old);
+    $('reset-player').hidden = !saves.length;
+    if (changed($('reset-player'), saves)) $('reset-player').player.replaceChildren(...saves.map((name) => new Option(name, name)));
+  } catch (err) {
+    $('reset-result').textContent = err.message;
+  }
+}
+
+// Server-Einstellungen
+let settings = [];
+const settingValue = ({ id, toggle, min }) => {
+  const input = $('settings-form').elements[id];
+  return toggle ? input.checked : min === undefined ? input.value.trim() : Number(input.value);
+};
+function settingRow({ id, label, hint, env, min, max, text, empty, options, toggle, fixed, value }) {
+  const row = element('label', '', toggle ? 'switch' : 'setting'), name = element('span', label), input = document.createElement(options ? 'select' : 'input');
+  if (options) input.append(...options.map((option) => new Option(MODES[option], option)));
+  else if (toggle) Object.assign(input, { type: 'checkbox', checked: value });
+  else if (text) Object.assign(input, { type: 'text', maxLength: text, required: !empty, autocomplete: 'off' });
+  else Object.assign(input, { type: 'number', min, max, required: true });
+  if (toggle) input.setAttribute('role', 'switch');
+  else input.value = value ?? '';
+  input.name = id;
+  input.disabled = Boolean(fixed);
+  if (fixed || hint) name.append(element('small', fixed ? `Steht im Minecraft-Stack unter ${fixed} und lässt sich nur dort ändern.` : hint));
+  row.append(...(toggle ? [input, name] : [name, input]));
+  return row;
+}
+async function loadSettings() {
+  // Nicht überschreiben, was gerade eingetippt wird.
+  if (settings.some((setting) => !setting.fixed && settingValue(setting) !== (setting.value ?? ''))) return;
+  try {
+    settings = await api('minecraft/settings');
+    $('settings').replaceChildren(...settings.map(settingRow));
+    $('settings-save').hidden = false;
+  } catch (err) {
+    $('settings-save').hidden = !settings.length;
+    $('settings-result').textContent = err.message;
+  }
+}
+$('settings-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const values = Object.fromEntries(settings.filter((setting) => !setting.fixed && settingValue(setting) !== (setting.value ?? '')).map((setting) => [setting.id, settingValue(setting)]));
+  try {
+    settings = await api('minecraft/settings', { values });
+    $('settings').replaceChildren(...settings.map(settingRow));
+    $('settings-result').textContent = status.state === 'offline' ? 'Gespeichert. Gilt ab dem nächsten Start.' : 'Gespeichert. Gilt, sobald du den Server neu startest.';
+  } catch (err) {
+    $('settings-result').textContent = err.message;
+  }
+});
 
 for (const button of document.querySelectorAll('[data-action]')) {
   button.disabled = true;
