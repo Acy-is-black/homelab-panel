@@ -235,13 +235,13 @@ await post('minecraft/action', { name: 'restart' });
 await until('Einstellung gilt', (s) => !s.busy && s.state === 'online' && s.game.max === 7 && s.game.motd === 'Testserver');
 assert.deepEqual([(await setting('view-distance')).value, (await setting('allow-flight')).value, (await setting('gamemode')).value], [8, true, 'adventure']);
 
-// Resets und Zurückspielen. Ein Block aus Gold zeigt, welche Welt gerade da ist.
+// Resets und Zurückspielen. Ein Block zeigt, welche Welt gerade da ist. Obsidian, denn andere Blöcke zerstört der Drache.
 const say = async (command) => (await post('minecraft/command', { command })).answer;
-const there = async (dimension) => /passed/.test(await say(`execute in minecraft:${dimension} if block 0 100 0 minecraft:gold_block`));
+const there = async (dimension) => /passed/.test(await say(`execute in minecraft:${dimension} if block 0 100 0 minecraft:obsidian`));
 const mark = async (dimension) => {
   await say(`execute in minecraft:${dimension} run forceload add 0 0`);
   await new Promise((r) => setTimeout(r, 5000));
-  assert.match(await say(`execute in minecraft:${dimension} run setblock 0 100 0 minecraft:gold_block`), /Changed/);
+  assert.match(await say(`execute in minecraft:${dimension} run setblock 0 100 0 minecraft:obsidian`), /Changed/);
 };
 const reload = async (dimension) => { await say(`execute in minecraft:${dimension} run forceload add 0 0`); await new Promise((r) => setTimeout(r, 5000)); };
 const reset = async (kind, confirm, options = {}) => {
@@ -293,7 +293,7 @@ assert.ok(!(await get('minecraft/stats')).some((entry) => entry.name === 'jeb_')
 await reset('world', 'Neue Welt');
 await reload('overworld');
 assert.equal(await there('overworld'), false);
-// Das Backup direkt vor "Neue Welt" ist das neueste, darin steht der Goldblock noch.
+// Das Backup direkt vor "Neue Welt" ist das neueste, darin steht der Block noch.
 const [beforeReset] = (await status()).backups.files;
 await post('minecraft/action', { name: 'stop' });
 await until('gestoppt', (s) => !s.busy && s.state === 'offline');
