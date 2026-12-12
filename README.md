@@ -1,13 +1,13 @@
 # Homelab-Panel
 
-Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler verwalten und steuern, Inventar ansehen, Karte mit Orten, Bestenliste, Events, Welt und alle Spielregeln einstellen, Chat, Live-Konsole, ältere Logs, Starten/Stoppen/Neustarten mit Countdown, täglicher Neustart, Backups.
+Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler verwalten und steuern, Inventar ansehen, Karte mit Orten, Bestenliste, Events, Welt und alle Spielregeln einstellen, Chat, Live-Konsole, ältere Logs, Starten/Stoppen/Neustarten mit Countdown, täglicher Neustart, Server-Einstellungen, Backups machen und zurückspielen, Welt oder Spieler zurücksetzen.
 
 ## Einrichten
 
 ### 1. Vorher prüfen (Portainer)
 - **Networks**: Gibt es `minecraft_default`? Heißt es anders, trage den Namen unten in `compose.yaml` ein.
 - **Containers**: Der Minecraft-Container heißt `minecraft` und nutzt `tty: true`. Port 8090 ist noch frei.
-- **Ordner**: Welt und Backups liegen unter `/opt/stacks/minecraft/data` und `/opt/stacks/minecraft/backups`. Das Panel darf sie nur lesen.
+- **Ordner**: Welt und Backups liegen unter `/opt/stacks/minecraft/data` und `/opt/stacks/minecraft/backups`. In den Ordner `data` schreibt das Panel nur bei Resets, beim Zurückspielen und bei Server-Einstellungen, `backups` darf es nur lesen. Dafür müssen im Minecraft-Stack `UID` und `GID` auf `1000` stehen (das ist auch der Standard).
 - **Backup-Container**: Er heißt `minecraft-backup`. Im Minecraft-Stack steht bei ihm `INITIAL_DELAY: "10s"`, sonst startet „Backup jetzt“ erst nach der dort eingetragenen Zeit.
 
 > ⚠️ Mit `VERSION: "LATEST"` kann jeder Neustart Minecraft aktualisieren. Eine aktualisierte Welt lässt sich nur per Backup zurücksetzen. Trage im Minecraft-Stack besser die Version ein, die gerade läuft.
@@ -52,7 +52,11 @@ Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 - **Events** (Feuerwerk, Schatzsuche, Wettrennen) verändern keine Bauten. Eine Schatztruhe landet nur in einem leeren Block und verschwindet, wenn sie niemand findet.
 - **Steuern** (Heilen, Items, Teleportieren …) erscheint nur bei Spielern, die gerade online sind.
 - **Täglicher Neustart**: gilt in der Zeitzone, die in `compose.yaml` unter `TZ` steht. Er fällt aus, wenn der Server gestoppt ist, und wartet, solange ein Backup läuft.
-- Ein Backup zurückspielen kann das Panel nicht.
+- **Backup zurückspielen** tauscht nur den Ordner `world`. Whitelist, Ops und Server-Einstellungen bleiben.
+- **Vor jedem Zurückspielen und Zurücksetzen** macht das Panel ein Backup und prüft es. Klappt danach etwas nicht, kommt der alte Stand zurück, auch wenn das Panel mittendrin ausgeht. War der Server gestoppt, bleibt er es.
+- **Alte Welten**: Was ersetzt wurde, bleibt als `vorher-….tmp` im Ordner `data`, bis du es unter „Zurücksetzen“ löschst. Es belegt Speicherplatz, steht aber nicht in den Backups (solange `EXCLUDES` im Backup-Container auf dem Standard steht).
+- **Nur Backups mit der Endung `.tar.gz`** lassen sich zurückspielen, und nur wenn der Weltordner `world` heißt.
+- **Einstellungen** gelten nach dem nächsten Neustart. Was im Minecraft-Stack steht (zum Beispiel `MOTD` oder `MAX_PLAYERS`), überschreibt Minecraft bei jedem Start. Das Panel zeigt diese Felder gesperrt an.
 
 ## Passwort vergessen
 Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
@@ -63,6 +67,7 @@ Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
 ## Sicherheit
 - Der Socket-Proxy erlaubt nur Status, Logs und Start/Stopp/Neustart des Containers `minecraft` und den Neustart von `minecraft-backup`. Das wird bei jedem Build geprüft.
 - Das Passwort liegt nur als scrypt-Hash im Volume. Nach 5 Fehlversuchen ist die Anmeldung eine Minute gesperrt.
+- Das Panel darf in den Ordner `data` schreiben, sonst nirgends auf dem Host. Einen Dateimanager oder Uploads gibt es nicht. Beim Auspacken landet nur der Ordner `world`, Archive mit Pfaden nach außen oder Verknüpfungen in der Welt lehnt es ab.
 - RCON bleibt im Docker-Netz. Wer sich anmelden kann, kann in der Konsole alles, was ein Operator kann.
 
 ## Entwickeln

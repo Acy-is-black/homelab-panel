@@ -254,7 +254,7 @@ const reset = async (kind, confirm, options = {}) => {
 };
 await say('whitelist off');
 for (const dimension of ['overworld', 'the_nether', 'the_end']) await mark(dimension);
-const dragon = async () => Number((await say('execute in minecraft:the_end if entity @e[type=minecraft:ender_dragon]')).match(/count: (\d+)/)?.[1] ?? 0);
+const dragon = async () => Number((await say('execute in minecraft:the_end if entity @e[type=minecraft:ender_dragon]')).match(/count: (\d+)/i)?.[1] ?? 0);
 const hero = await join('jeb_');
 await until('jeb_ ist da', (s) => s.players.includes('jeb_'));
 await say('gamemode spectator jeb_');
