@@ -1,0 +1,49 @@
+name: Image
+on:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+      - name: Start des Images prüfen
+        run: |
+          docker build -t panel .
+          docker run -d --name panel --read-only --cap-drop ALL -v data:/data -e RCON_PASSWORD=x -p 8080:8080 panel
+          sleep 3
+          docker logs panel
+          curl -fsS localhost:8080/api/session | grep '"needsSetup":true'
+      - name: Regeln des Socket-Proxys prüfen
+        run: |
+          sed -i 's/image: ghcr.*/image: panel/' compose.yaml
+          docker rm -f panel
+          docker network create minecraft_default
+          docker run -d -t --name minecraft --network minecraft_default alpine sleep 600
+          docker run -d --name geheim alpine sleep 600
+          RCON_PASSWORD=x docker compose -p panel up -d
+          sleep 3
+          status() { docker exec panel node -e "fetch('http://panel-socket-proxy:2375$2',{method:'$1'}).then(r=>{console.log(r.status);process.exit()})"; }
+          check() { got=$(status "$1" "$2"); echo "$1 $2 → $got"; [ "$got" = "$3" ]; }
+          check GET /containers/minecraft/json 200
+          check GET '/containers/minecraft/stats?stream=false' 200
+          check GET '/containers/minecraft/logs?stdout=1' 200
+          check POST '/containers/minecraft/restart?t=0' 204
+          check GET /containers/geheim/json 403
+          check GET /containers/json 403
+          check POST /containers/geheim/stop 403
+          check POST /containers/minecraft/exec 403
+          check GET /containers/minecraft/../geheim/json 403
+      - name: Veröffentlichen
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --label org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY -t $image:latest -t $image:${GITHUB_SHA::7} .
+          docker push --all-tags $image

@@ -1,0 +1,49 @@
+# Portainer: Stacks → Add stack → Name "panel" → Web editor
+# Unten bei "Environment variables": RCON_PASSWORD = Wert aus Vaultwarden ("Minecraft RCON")
+services:
+  panel:
+    image: ghcr.io/acy-is-black/homelab-panel:latest
+    container_name: panel
+    restart: unless-stopped
+    depends_on: [socket-proxy]
+    ports:
+      - "8090:8080"
+    environment:
+      TZ: "Europe/Berlin"
+      RCON_PASSWORD: "${RCON_PASSWORD}"
+    volumes:
+      - panel-data:/data
+    networks: [default, minecraft, docker-api]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+
+  # Lässt nur Status, Logs und Start/Stopp/Neustart des Containers "minecraft" durch.
+  socket-proxy:
+    image: wollomatic/socket-proxy:1.14.0
+    container_name: panel-socket-proxy
+    restart: unless-stopped
+    user: "0:0"   # Der Docker-Socket gehört root, alle Sonderrechte sind unten entzogen
+    command:
+      - '-listenip=0.0.0.0'
+      - '-allowfrom=panel'
+      - '-allowGET=/containers/minecraft/(json|stats|logs)'
+      - '-allowPOST=/containers/minecraft/(start|stop|restart)'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker-api]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+
+volumes:
+  panel-data:
+
+networks:
+  docker-api:
+    internal: true
+  minecraft:
+    name: minecraft_default   # Netz des Stacks "minecraft", siehe Portainer → Networks
+    external: true

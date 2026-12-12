@@ -1,0 +1,63 @@
+# Homelab-Panel
+
+Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler, Live-Konsole, Starten/Stoppen/Neustarten.
+
+## Einrichten
+
+### 1. Vorher prüfen (Portainer)
+- **Networks**: Gibt es `minecraft_default`? Heißt es anders, trage den Namen unten in `compose.yaml` ein.
+- **Containers**: Der Minecraft-Container heißt `minecraft` und nutzt `tty: true`. Port 8090 ist noch frei.
+- **Backup**: Unter `/opt/stacks/minecraft/backups` liegt ein aktuelles Backup.
+
+> ⚠️ Mit `VERSION: "LATEST"` kann jeder Neustart Minecraft aktualisieren. Eine aktualisierte Welt lässt sich nur per Backup zurücksetzen. Trage im Minecraft-Stack besser die Version ein, die gerade läuft.
+
+### 2. Stack anlegen (Portainer)
+1. **Stacks → Add stack**, Name: `panel`
+2. **Web editor**: Inhalt von [compose.yaml](compose.yaml) einfügen
+3. **Environment variables → Add an environment variable**: `RCON_PASSWORD`, Wert aus Vaultwarden („Minecraft RCON“)
+4. **Deploy the stack**
+
+### 3. Adresse (AdGuard Home)
+**Filter → DNS-Umschreibungen → Hinzufügen**: `panel.home.arpa` → IP des Docker-Hosts. Nicht nötig, wenn es schon einen Eintrag `*.home.arpa` gibt.
+
+### 4. HTTPS (Nginx Proxy Manager)
+**Hosts → Proxy Hosts → Add Proxy Host**
+
+| Feld | Wert |
+|---|---|
+| Domain Names | `panel.home.arpa` |
+| Scheme | `http` |
+| Forward Hostname / IP | IP des Docker-Hosts |
+| Forward Port | `8090` |
+| SSL-Tab | dein Zertifikat, **Force SSL**, **HTTP/2** |
+
+WebSockets sind nicht nötig. Für den Port 8090 **keine** Portfreigabe im Router anlegen.
+
+### 5. Passwort festlegen
+1. Portainer → **Containers → panel → Logs**: Einmal-Code kopieren
+2. `https://panel.home.arpa` öffnen, Code und neues Passwort eingeben (mindestens 12 Zeichen)
+3. Passwort in Vaultwarden speichern
+
+## Aktualisieren
+Portainer → **Stacks → panel → Editor → Update the stack**, dabei **Re-pull image** einschalten.
+
+## Passwort vergessen
+Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
+1. **Stacks → panel → Stop this stack**, danach unter **Containers** den Container `panel` entfernen
+2. **Volumes → `panel_panel-data`** entfernen
+3. **Stacks → panel → Update the stack**, dann weiter mit Schritt 5
+
+## Sicherheit
+- Der Socket-Proxy erlaubt nur Status, Logs und Start/Stopp/Neustart des Containers `minecraft`. Das wird bei jedem Build geprüft.
+- Das Passwort liegt nur als scrypt-Hash im Volume. Nach 5 Fehlversuchen ist die Anmeldung eine Minute gesperrt.
+- RCON bleibt im Docker-Netz. Wer sich anmelden kann, kann in der Konsole alles, was ein Operator kann.
+
+## Entwickeln
+Node.js 24 oder neuer, keine weiteren Pakete.
+
+```
+npm test
+npm run demo
+```
+
+Die Demo läuft mit einem nachgebauten Server auf http://localhost:8080. Jeder Dienst ist eine Datei in `src/modules/` und wird in `src/server.js` unter `modules` eingetragen.

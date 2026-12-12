@@ -1,0 +1,99 @@
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { text } from 'node:stream/consumers';
+import { createAuth } from './auth.js';
+import { UserError } from './errors.js';
+import { createMinecraft } from './modules/minecraft.js';
+
+const asset = (file, type) => ({ type, body: readFileSync(new URL(`../public/${file}`, import.meta.url)) });
+const assets = {
+  '/': asset('index.html', 'text/html; charset=utf-8'),
+  '/app.js': asset('app.js', 'text/javascript; charset=utf-8'),
+  '/style.css': asset('style.css', 'text/css; charset=utf-8'),
+  '/icon.svg': asset('icon.svg', 'image/svg+xml'),
+};
+
+async function readJson(req) {
+  // Andere Webseiten dürfen diesen Typ nicht ungefragt schicken, das schützt vor fremd ausgelösten Aktionen (CSRF).
+  if (!req.headers['content-type']?.startsWith('application/json')) throw new UserError(415, 'JSON erwartet.');
+  if (!(Number(req.headers['content-length']) <= 10_000)) throw new UserError(413, 'Anfrage zu groß.');
+  let body;
+  try {
+    body = JSON.parse(await text(req));
+  } catch {
+    throw new UserError(400, 'Ungültiges JSON.');
+  }
+  if (!body || typeof body !== 'object') throw new UserError(400, 'Ungültiges JSON.');
+  return body;
+}
+
+// modules: { name: { 'GET x': fn, 'POST y': fn(body), 'STREAM z': fn(req, res) } } → /api/<name>/x
+export function createPanel({ dataDir, modules }) {
+  const auth = createAuth(dataDir);
+
+  async function handle(req, res) {
+    const { pathname } = new URL(req.url, 'http://panel');
+    const send = (body, cookie) => {
+      res.writeHead(200, { 'Content-Type': 'application/json', ...(cookie && { 'Set-Cookie': cookie }) });
+      res.end(JSON.stringify(body));
+    };
+
+    if (req.method === 'GET' && Object.hasOwn(assets, pathname)) {
+      res.writeHead(200, { 'Content-Type': assets[pathname].type });
+      return res.end(assets[pathname].body);
+    }
+    switch (`${req.method} ${pathname}`) {
+      case 'GET /api/session': return send({ needsSetup: auth.needsSetup(), loggedIn: auth.isLoggedIn(req) });
+      case 'POST /api/setup': return send({ ok: true }, await auth.setup(await readJson(req)));
+      case 'POST /api/login': return send({ ok: true }, await auth.login(await readJson(req)));
+      case 'POST /api/logout': return send({ ok: true }, auth.logout(req));
+    }
+
+    if (!auth.isLoggedIn(req)) throw new UserError(401, 'Bitte anmelden.');
+    const [, , name, route] = pathname.split('/');
+    const module = Object.hasOwn(modules, name) ? modules[name] : {};
+    const own = (key) => Object.hasOwn(module, key) && module[key];
+    const stream = req.method === 'GET' && own(`STREAM ${route}`);
+    if (stream) return stream(req, res);
+    const handler = own(`${req.method} ${route}`);
+    if (!handler) throw new UserError(404, 'Nicht gefunden.');
+    send(await handler(req.method === 'POST' ? await readJson(req) : undefined));
+  }
+
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    handle(req, res).catch((err) => {
+      if (!(err instanceof UserError)) console.error(err);
+      if (res.headersSent) return res.destroy();
+      res.writeHead(err instanceof UserError ? err.status : 500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err instanceof UserError ? err.message : 'Interner Fehler, Details stehen im Panel-Log.' }));
+    });
+  });
+  return { server, auth };
+}
+
+if (import.meta.main) {
+  const { RCON_PASSWORD } = process.env;
+  if (!RCON_PASSWORD) {
+    console.error('RCON_PASSWORD fehlt. Trage die Variable im Portainer-Stack ein.');
+    process.exit(1);
+  }
+  const { server } = createPanel({
+    dataDir: '/data',
+    modules: {
+      minecraft: createMinecraft({
+        host: 'minecraft',
+        gamePort: 25565,
+        rconPort: 25575,
+        rconPassword: RCON_PASSWORD,
+        container: 'minecraft',
+        dockerUrl: 'http://panel-socket-proxy:2375',
+      }),
+    },
+  });
+  server.listen(8080, () => console.log('Panel läuft auf Port 8080'));
+  process.on('SIGTERM', () => process.exit(0));
+}
