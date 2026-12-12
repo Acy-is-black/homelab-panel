@@ -41,7 +41,9 @@
           <p><span id="state" class="state" role="status">Lade …</span> <span id="uptime"></span></p>
           <p id="motd" class="muted"></p>
         </div>
+        <p id="countdown" class="countdown" role="timer" hidden></p>
         <div class="actions">
+          <button id="cancel" class="primary" hidden>Abbrechen</button>
           <button data-action="start" class="primary" hidden>Starten</button>
           <button data-action="restart" hidden>Neu starten</button>
           <button data-action="stop" class="danger" hidden>Stoppen</button>
@@ -66,6 +68,17 @@
           <p id="player-result" class="muted result" role="status"></p>
         </section>
 
+        <section class="room" data-area="chat">
+          <div class="head"><h2>Chat</h2></div>
+          <div id="chat" class="chat" tabindex="0" role="log" aria-label="Chat"></div>
+          <form id="message-form" class="command">
+            <input name="text" placeholder="Nachricht an alle" aria-label="Nachricht an alle" autocomplete="off" maxlength="200" required>
+            <button class="primary">Senden</button>
+          </form>
+          <label class="check"><input id="big" type="checkbox"> Groß auf dem Bildschirm einblenden</label>
+          <p id="message-result" class="error result" role="alert"></p>
+        </section>
+
         <section class="room" data-area="console">
           <div class="head">
             <h2>Konsole</h2>
@@ -73,9 +86,6 @@
           </div>
           <div id="log" class="log" tabindex="0" role="log" aria-live="off" aria-label="Server-Log"></div>
           <div class="quick" role="group" aria-label="Schnellbefehle">
-            <button data-command="time set day">Tag</button>
-            <button data-command="time set night">Nacht</button>
-            <button data-command="weather clear">Klares Wetter</button>
             <button data-command="save-all">Welt speichern</button>
           </div>
           <form id="command-form" class="command">
@@ -86,10 +96,58 @@
       </div>
 
       <div class="column">
+        <section class="room" data-area="world">
+          <div class="head">
+            <h2>Welt</h2>
+            <p id="world-time" class="muted"></p>
+          </div>
+          <fieldset id="world">
+            <legend class="sr">Welt einstellen</legend>
+            <h3 id="time-label">Tageszeit</h3>
+            <div class="choice" role="group" aria-labelledby="time-label">
+              <button data-set="time" data-value="morning">Morgen</button>
+              <button data-set="time" data-value="noon">Mittag</button>
+              <button data-set="time" data-value="evening">Abend</button>
+              <button data-set="time" data-value="night">Nacht</button>
+            </div>
+            <h3 id="weather-label">Wetter</h3>
+            <div class="choice" role="group" aria-labelledby="weather-label">
+              <button data-set="weather" data-value="clear">Sonne</button>
+              <button data-set="weather" data-value="rain">Regen</button>
+              <button data-set="weather" data-value="thunder">Gewitter</button>
+            </div>
+            <h3 id="difficulty-label">Schwierigkeit</h3>
+            <div class="choice" role="group" aria-labelledby="difficulty-label">
+              <button data-set="difficulty" data-value="peaceful">Friedlich</button>
+              <button data-set="difficulty" data-value="easy">Einfach</button>
+              <button data-set="difficulty" data-value="normal">Normal</button>
+              <button data-set="difficulty" data-value="hard">Schwer</button>
+            </div>
+            <details class="fold">
+              <summary>Spielregeln</summary>
+              <div id="rules"></div>
+            </details>
+          </fieldset>
+          <p id="world-result" class="muted result" role="status"></p>
+        </section>
+
         <section class="room" data-area="load">
           <div class="head"><h2>Auslastung</h2></div>
           <div class="chart" id="cpu"></div>
           <div class="chart" id="ram"></div>
+        </section>
+
+        <section class="room" data-area="restart">
+          <div class="head"><h2>Neustart</h2></div>
+          <form id="schedule-form">
+            <label class="switch"><input name="enabled" type="checkbox" role="switch"><span>Jeden Tag neu starten<small>Im Spiel wird 5 Minuten vorher gewarnt.</small></span></label>
+            <div class="command">
+              <label class="sr" for="schedule-time">Uhrzeit</label>
+              <input id="schedule-time" name="time" type="time" required>
+              <button>Speichern</button>
+            </div>
+          </form>
+          <p id="schedule-result" class="muted result" role="status"></p>
         </section>
 
         <section class="room" data-area="backups">
@@ -107,9 +165,10 @@
 
     <nav aria-label="Bereiche">
       <button data-show="players">Spieler</button>
-      <button data-show="load">Auslastung</button>
+      <button data-show="chat">Chat</button>
+      <button data-show="world">Welt</button>
+      <button data-show="server">Server</button>
       <button data-show="console">Konsole</button>
-      <button data-show="backups">Backups</button>
     </nav>
   </div>
 
@@ -117,11 +176,66 @@
     <form method="dialog">
       <h2 id="confirm-title"></h2>
       <p id="confirm-text"></p>
+      <label id="confirm-delay" class="field">Wann?
+        <select id="delay">
+          <option value="0">Sofort</option>
+          <option value="60">In 1 Minute, mit Warnung im Spiel</option>
+          <option value="300">In 5 Minuten, mit Warnung im Spiel</option>
+          <option value="600">In 10 Minuten, mit Warnung im Spiel</option>
+        </select>
+      </label>
       <div class="actions">
         <button value="no" autofocus>Abbrechen</button>
         <button value="yes" class="danger" id="confirm-yes"></button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="control" aria-labelledby="control-name">
+    <div class="head">
+      <h2 id="control-name"></h2>
+      <button id="control-close">Schließen</button>
+    </div>
+    <div class="actions">
+      <button data-control="heal" class="primary">Heilen und satt machen</button>
+      <button data-control="death-spot">Zum letzten Todesort</button>
+    </div>
+    <h3 id="gamemode-label">Spielmodus</h3>
+    <div class="choice" role="group" aria-labelledby="gamemode-label">
+      <button data-control="gamemode" data-value="survival">Überleben</button>
+      <button data-control="gamemode" data-value="creative">Kreativ</button>
+      <button data-control="gamemode" data-value="adventure">Abenteuer</button>
+      <button data-control="gamemode" data-value="spectator">Zuschauer</button>
+    </div>
+    <form data-control="teleport">
+      <h3>Teleportieren</h3>
+      <div class="command">
+        <select name="value" aria-label="Zu welchem Spieler" required></select>
+        <button>Hinbringen</button>
+      </div>
+    </form>
+    <form data-control="give">
+      <h3>Item geben</h3>
+      <div class="command">
+        <select name="value" aria-label="Item" id="items"></select>
+        <input name="count" type="number" min="1" max="64" value="1" aria-label="Anzahl" required>
+        <button>Geben</button>
+      </div>
+    </form>
+    <form data-control="effect">
+      <h3>Effekt</h3>
+      <div class="command">
+        <select name="value" aria-label="Effekt" id="effects"></select>
+        <select name="duration" aria-label="Wie lange">
+          <option value="60">1 Minute</option>
+          <option value="600" selected>10 Minuten</option>
+          <option value="infinite">Dauerhaft</option>
+        </select>
+        <button>Geben</button>
+      </div>
+    </form>
+    <button data-control="clear-effects">Alle Effekte entfernen</button>
+    <p id="control-result" class="result" role="status"></p>
   </dialog>
 </body>
 </html>

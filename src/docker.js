@@ -30,7 +30,7 @@ export function createDocker(baseUrl, container) {
     },
 
     // shortcut: nur für Container mit "tty: true", sonst schickt Docker Binär-Header mit. Dann Header hier entfernen.
-    logs: (signal) => call('GET', 'logs?follow=1&stdout=1&stderr=1&tail=300', signal),
+    logs: (signal) => call('GET', 'logs?follow=1&stdout=1&stderr=1&tail=1000', signal),
 
     // Ohne Zeitangabe gilt stop_grace_period aus dem Minecraft-Stack.
     action: async (name) => { (await call('POST', name)).resume(); },

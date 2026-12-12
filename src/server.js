@@ -9,6 +9,7 @@ const asset = (file, type) => ({ type, body: readFileSync(new URL(`../public/${f
 const assets = {
   '/': asset('index.html', 'text/html; charset=utf-8'),
   '/app.js': asset('app.js', 'text/javascript; charset=utf-8'),
+  '/chat.js': asset('chat.js', 'text/javascript; charset=utf-8'),
   '/scene.js': asset('scene.js', 'text/javascript; charset=utf-8'),
   '/style.css': asset('style.css', 'text/css; charset=utf-8'),
   '/icon.svg': asset('icon.svg', 'image/svg+xml'),
@@ -94,6 +95,7 @@ if (import.meta.main) {
         backupContainer: 'minecraft-backup',
         dataDir: '/minecraft/data',
         backupDir: '/minecraft/backups',
+        stateDir: '/data',
         dockerUrl: 'http://panel-socket-proxy:2375',
       }),
     },

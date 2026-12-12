@@ -1,7 +1,10 @@
+import { chatEvent } from './chat.js';
 import { blockHeading, createScene, faceCanvas, iconCanvas, paintGround } from './scene.js';
 
 const $ = (id) => document.getElementById(id);
 const POLL_MS = 5000;
+const WORLD_MS = 30_000;
+const MAX_CHAT = 300;
 const MAX_LINES = 1000;
 const HISTORY_MS = 10 * 60_000;
 
@@ -17,6 +20,7 @@ const ACTIONS = {
   restart: { label: 'Wird neu gestartet …', word: 'NEUSTART', light: .5, title: 'Server neu starten?', yes: 'Neu starten' },
   stop: { label: 'Wird gestoppt …', word: 'STOPPT', light: .35, title: 'Server stoppen?', yes: 'Stoppen' },
 };
+const COUNTDOWNS = { restart: 'Neustart in', stop: 'Stoppt in' };
 const PLAYER_ACTIONS = {
   'whitelist-add': { label: 'Auf die Whitelist' },
   'whitelist-remove': { label: 'Von der Whitelist nehmen', confirm: 'Der Spieler kann dann nicht mehr beitreten.' },
@@ -31,6 +35,9 @@ let needsSetup = false;
 let pollTimer;
 let logSource;
 let status;
+let world = null;
+let worldAsked = 0;
+let countdownEnd = 0;
 const scene = createScene($('scene'), $('tags'));
 
 async function api(path, body) {
@@ -68,6 +75,7 @@ function showPanel() {
   scene({ word: 'MOMENT', busy: true, form: null });
   poll();
   openLog();
+  loadCatalog();
 }
 
 $('login-form').addEventListener('submit', async (event) => {
@@ -143,13 +151,19 @@ function render() {
   for (const draw of charts) draw();
   renderPlayers();
   renderBackups();
+  renderSchedule();
+  renderCountdown();
 
   const running = state === 'online' || state === 'starting';
   for (const button of document.querySelectorAll('[data-action]')) {
     button.disabled = Boolean(busy);
-    button.hidden = state === 'unknown' || (button.dataset.action === 'start') === running;
+    button.hidden = state === 'unknown' || Boolean(status.countdown) || (button.dataset.action === 'start') === running;
   }
-  for (const button of document.querySelectorAll('[data-command], #player-form button')) button.disabled = state !== 'online';
+  for (const button of document.querySelectorAll('[data-command], #player-form button, #message-form button')) button.disabled = state !== 'online';
+  $('world').disabled = state !== 'online';
+  if (state !== 'online') worldAsked = 0;
+  else if (Date.now() - worldAsked > WORLD_MS) loadWorld();
+  renderWorld();
 }
 
 // Verlauf der letzten Minuten, nur aus den Abfragen dieser offenen Seite.
@@ -263,6 +277,12 @@ function renderPlayers() {
       ...(online.includes(name) ? ['kick'] : []),
       banned.includes(name) ? 'pardon' : 'ban',
     ];
+    if (online.includes(name)) {
+      const button = element('button', 'Steuern', 'primary');
+      button.disabled = !running;
+      button.addEventListener('click', () => openControl(name));
+      actions.append(button);
+    }
     for (const action of offered) {
       const button = element('button', PLAYER_ACTIONS[action].label, PLAYER_ACTIONS[action].danger ? 'danger' : '');
       button.disabled = !running;
@@ -300,12 +320,18 @@ function renderBackups() {
   $('last-backup').textContent = backups?.files.length ? `Letztes Backup vor ${duration(backups.files[0].time)}` : '';
   $('no-backups').hidden = !backups || backups.files.length > 0;
   if (!changed($('backups'), backups)) return;
-  $('backups').replaceChildren(...(backups?.files ?? []).map(({ size, time }) => {
+  $('backups').replaceChildren(...(backups?.files ?? []).map(({ name, size, time }, index) => {
     const item = document.createElement('li');
     item.append(
       element('span', new Date(time).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })),
       element('span', `${(size / 2 ** 20).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`, 'muted'),
     );
+    if (!index && backups.running) return item;
+    const link = element('a', 'Laden', 'button');
+    link.href = `/api/minecraft/download?file=${encodeURIComponent(name)}`;
+    link.download = name;
+    link.setAttribute('aria-label', `Backup vom ${item.firstChild.textContent} herunterladen`);
+    item.append(link);
     return item;
   }));
 }
@@ -319,10 +345,13 @@ $('backup').addEventListener('click', async () => {
   }
 });
 
-function confirmAction(title, text, yes) {
+// Mit "delay" fragt der Dialog auch, wann es losgehen soll, und liefert die Sekunden.
+function confirmAction(title, text, yes, delay) {
   $('confirm-title').textContent = title;
   $('confirm-text').textContent = text;
   $('confirm-yes').textContent = yes;
+  $('confirm-delay').hidden = delay === undefined;
+  $('delay').value = delay ?? 0;
   const dialog = $('confirm');
   dialog.returnValue = '';
   dialog.showModal();
@@ -335,15 +364,186 @@ for (const button of document.querySelectorAll('[data-action]')) {
     const name = button.dataset.action;
     const { title, yes } = ACTIONS[name];
     const online = status.players.length ? `Gerade online: ${status.players.join(', ')}. Alle werden getrennt. ` : '';
-    if (title && !await confirmAction(title, `${online}Die Welt wird vorher gespeichert.`, yes)) return;
+    const backup = status.backups?.running ? 'Gerade läuft ein Backup, das dabei kaputtgehen kann. ' : '';
+    if (title && !await confirmAction(title, `${online}${backup}Die Welt wird vorher gespeichert.`, yes, status.state === 'online' && status.players.length ? 60 : 0)) return;
     try {
-      await api('minecraft/action', { name });
+      await api('minecraft/action', { name, delay: title ? Number($('delay').value) : 0 });
       poll();
     } catch (err) {
       showProblems([err.message]);
     }
   });
 }
+
+$('cancel').addEventListener('click', async () => {
+  try {
+    await api('minecraft/cancel', {});
+    poll();
+  } catch (err) {
+    showProblems([err.message]);
+  }
+});
+
+function renderCountdown() {
+  const { countdown } = status;
+  countdownEnd = countdown ? Date.now() + countdown.left : 0;
+  $('countdown').hidden = $('cancel').hidden = !countdown;
+  drawCountdown();
+}
+
+function drawCountdown() {
+  if (!countdownEnd) return;
+  const left = Math.max(0, Math.ceil((countdownEnd - Date.now()) / 1000));
+  $('countdown').textContent = `${COUNTDOWNS[status.countdown.name]} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+}
+setInterval(drawCountdown, 1000);
+
+function renderSchedule() {
+  const { enabled, time, next, timeZone } = status.schedule;
+  // Nur bei Änderung, sonst überschreibt die Abfrage, was gerade eingetippt wird.
+  if (!changed($('schedule-form'), [enabled, time, next])) return;
+  $('schedule-form').enabled.checked = enabled;
+  $('schedule-form').time.value = time;
+  $('schedule-result').textContent = enabled ? `Nächster Neustart: ${new Date(next).toLocaleString('de-DE', { timeZone, weekday: 'long', hour: '2-digit', minute: '2-digit' })} Uhr` : 'Ausgeschaltet.';
+}
+
+$('schedule-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  try {
+    await api('minecraft/schedule', { enabled: form.enabled.checked, time: form.time.value });
+    poll();
+  } catch (err) {
+    $('schedule-result').textContent = err.message;
+  }
+});
+$('schedule-form').enabled.addEventListener('change', () => $('schedule-form').requestSubmit());
+
+async function loadCatalog() {
+  if ($('rules').childElementCount) return;
+  try {
+    const { items, effects, rules } = await api('minecraft/catalog');
+    const option = ([id, label]) => new Option(label, id);
+    $('items').replaceChildren(...Object.entries(items).map(([label, list]) => {
+      const group = document.createElement('optgroup');
+      group.label = label;
+      group.append(...list.map(option));
+      return group;
+    }));
+    $('effects').replaceChildren(...effects.map(option));
+    $('rules').replaceChildren(...rules.map(({ id, label, hint }) => {
+      const row = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', label);
+      input.type = 'checkbox';
+      input.setAttribute('role', 'switch');
+      input.dataset.rule = id;
+      input.addEventListener('change', () => changeWorld({ set: 'rule', value: id, on: input.checked }, `${label}: ${input.checked ? 'an' : 'aus'}.`));
+      if (hint) text.append(element('small', hint));
+      row.append(input, text);
+      return row;
+    }));
+    renderWorld();
+  } catch (err) {
+    showProblems([err.message]);
+  }
+}
+
+async function loadWorld() {
+  worldAsked = Date.now();
+  try {
+    world = await api('minecraft/world');
+    renderWorld();
+  } catch { /* Der Status meldet RCON-Probleme schon selbst. */ }
+}
+
+function renderWorld() {
+  const now = $('world').disabled ? null : world;
+  const clock = (now?.time ?? 0) + 6000;
+  $('world-time').textContent = now?.time == null ? '' : `Tag ${Math.floor(now.time / 24_000) + 1}, ${Math.floor(clock / 1000) % 24}:${String(Math.floor(clock % 1000 * .06)).padStart(2, '0')} Uhr`;
+  for (const button of document.querySelectorAll('[data-set=difficulty]')) button.setAttribute('aria-pressed', now?.difficulty === button.dataset.value);
+  for (const input of document.querySelectorAll('[data-rule]')) {
+    input.checked = Boolean(now?.rules[input.dataset.rule]);
+    // Regeln, die diese Minecraft-Version nicht kennt, gar nicht erst anbieten.
+    input.parentElement.hidden = now?.rules[input.dataset.rule] === null;
+  }
+}
+
+async function changeWorld(change, done) {
+  $('world-result').textContent = 'Einen Moment …';
+  try {
+    world = await api('minecraft/world', change);
+    worldAsked = Date.now();
+    $('world-result').textContent = done;
+  } catch (err) {
+    $('world-result').textContent = err.message;
+  }
+  renderWorld();
+}
+for (const button of document.querySelectorAll('[data-set]')) {
+  button.addEventListener('click', () => changeWorld({ set: button.dataset.set, value: button.dataset.value }, `${button.textContent} ist eingestellt.`));
+}
+
+// Fenster zum Steuern eines Spielers
+let controlled;
+function openControl(name) {
+  controlled = name;
+  const others = status.players.filter((player) => player !== name);
+  $('control-name').replaceChildren(faceCanvas(name), name);
+  $('control-result').textContent = '';
+  const form = document.querySelector('form[data-control=teleport]');
+  form.hidden = !others.length;
+  form.value.replaceChildren(...others.map((player) => new Option(`Zu ${player}`, player)));
+  $('control').showModal();
+}
+$('control-close').addEventListener('click', () => $('control').close());
+
+async function control(options, done) {
+  const result = $('control-result');
+  result.className = 'result';
+  result.textContent = 'Einen Moment …';
+  try {
+    await api('minecraft/control', { name: controlled, ...options });
+    result.textContent = done;
+  } catch (err) {
+    result.className = 'result error';
+    result.textContent = err.message;
+  }
+}
+for (const button of document.querySelectorAll('button[data-control]')) {
+  button.addEventListener('click', () => control({ action: button.dataset.control, value: button.dataset.value }, `${button.textContent}: erledigt.`));
+}
+for (const form of document.querySelectorAll('form[data-control]')) {
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const label = form.value.selectedOptions[0].textContent, { count, duration, value } = form;
+    control({ action: form.dataset.control, value: value.value, count: count && Number(count.value), duration: duration?.value }, `${count ? `${count.value} × ` : ''}${label}: erledigt.`);
+  });
+}
+
+function addChat(event) {
+  const chat = $('chat');
+  const atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+  const row = element('p', '', event.kind), text = element('span', '');
+  text.append(element('b', event.name), ` ${event.text}`);
+  row.append(event.kind === 'server' ? element('i', '') : faceCanvas(event.name), text, element('time', event.time.slice(0, 5)));
+  chat.append(row);
+  if (chat.childElementCount > MAX_CHAT) chat.firstChild.remove();
+  if (atEnd) chat.scrollTop = chat.scrollHeight;
+}
+
+$('big').addEventListener('change', () => { $('message-form').text.maxLength = $('big').checked ? 80 : 200; });
+$('message-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  $('message-result').textContent = '';
+  try {
+    await api('minecraft/message', { text: form.text.value, big: $('big').checked });
+    form.reset();
+    $('big').checked = false;
+    $('big').dispatchEvent(new Event('change'));
+  } catch (err) {
+    $('message-result').textContent = err.message;
+  }
+});
 
 const RCON_NOISE = /^\[[\d:]+\] \[[^\]]*\]: Thread RCON Client \S+ (started|shutting down|stopped)$/;
 
@@ -377,8 +577,12 @@ function openLog() {
   logSource?.close();
   const source = logSource = new EventSource('/api/minecraft/logs');
   // Nach jedem Verbinden schickt der Server die letzten Zeilen neu.
-  source.onopen = () => $('log').replaceChildren();
-  source.onmessage = (event) => addLine(event.data);
+  source.onopen = () => { $('log').replaceChildren(); $('chat').replaceChildren(); };
+  source.onmessage = (event) => {
+    addLine(event.data);
+    const chat = chatEvent(event.data);
+    if (chat) addChat(chat);
+  };
   source.onerror = () => {
     if (source.readyState !== EventSource.CLOSED) return;
     setTimeout(() => { if (source === logSource && !$('panel').hidden) openLog(); }, POLL_MS);
@@ -429,14 +633,14 @@ function showTab(name) {
     if (button.dataset.show === name) button.setAttribute('aria-current', 'true');
     else button.removeAttribute('aria-current');
   }
-  $('log').scrollTop = $('log').scrollHeight;
+  for (const id of ['log', 'chat']) $(id).scrollTop = $(id).scrollHeight;
 }
 for (const button of document.querySelectorAll('[data-show]')) {
   button.prepend(iconCanvas(button.dataset.show));
   button.addEventListener('click', () => {
     showTab(button.dataset.show);
-    // Die Konsole braucht am Handy die ganze Höhe.
-    if (button.dataset.show === 'console') document.querySelector('[data-area=console]').scrollIntoView();
+    // Chat und Konsole brauchen am Handy die ganze Höhe.
+    if (['chat', 'console'].includes(button.dataset.show)) document.querySelector(`[data-area=${button.dataset.show}]`).scrollIntoView();
     else scrollTo(0, 0);
   });
 }

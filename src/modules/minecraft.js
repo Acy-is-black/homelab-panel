@@ -1,11 +1,15 @@
+import { createReadStream } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { pipeline } from 'node:stream/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { createDocker } from '../docker.js';
 import { UserError } from '../errors.js';
 import { ping } from '../ping.js';
 import { createRcon } from '../rcon.js';
+import { createRestarter } from '../restart.js';
+import { DIFFICULTIES, EFFECTS, EFFECT_DURATIONS, GAMEMODES, ITEMS, ITEM_LABELS, MAX_COUNT, RULES, TIMES, WEATHER } from './catalog.js';
 
 const ACTIONS = ['start', 'stop', 'restart'];
 
@@ -21,19 +25,45 @@ const PLAYER_COMMANDS = {
 // So lange nach der letzten Änderung gilt eine Backup-Datei als noch nicht fertig.
 const WRITING_MS = 15_000;
 const BACKUP_TIMEOUT_MS = 8 * 60_000;
+const DAY = 24_000;
+// So beginnen oder enden die Antworten von Minecraft, wenn ein Befehl nicht geklappt hat.
+const FAILED = /^(No |Unable|Can't|Unknown|Incorrect|Invalid|Expected|Target has no|Time marker|Found no)|<--\[HERE\]/;
 
 export function parsePlayers(answer) {
   const names = answer.slice(answer.indexOf(':') + 1).trim();
   return names ? names.split(/,\s*/) : [];
 }
 
-export function createMinecraft({ host, gamePort, rconPort, rconPassword, container, backupContainer, dockerUrl, dataDir, backupDir }) {
+function pick(list, value) {
+  if (!list.includes(value)) throw new UserError(400, 'Diese Auswahl gibt es nicht.');
+  return value;
+}
+
+function playerName(name) {
+  if (typeof name !== 'string' || !/^\w{1,16}$/.test(name)) throw new UserError(400, 'Das ist kein gültiger Minecraft-Name.');
+  return name;
+}
+
+export function createMinecraft({ host, gamePort, rconPort, rconPassword, container, backupContainer, dockerUrl, dataDir, backupDir, stateDir }) {
   const docker = createDocker(dockerUrl, container);
   const backupDocker = createDocker(dockerUrl, backupContainer);
   const rcon = createRcon({ host, port: rconPort, password: rconPassword });
   let busy = null;
   let lastError = null;
   let backupRequested = null;
+  const restarter = createRestarter({
+    file: join(stateDir, 'restart.json'),
+    async obstacle() {
+      if (!(await docker.inspect()).State.Running) return 'stopped';
+      return (await backups().catch(() => null))?.running ? 'backup' : null;
+    },
+    announce: (text, big) => announce(text, big).catch((err) => console.error(err)),
+    run: (name) => perform(name),
+    onError(err) {
+      console.error(err);
+      lastError = `Der geplante Neustart oder Stopp hat nicht geklappt: ${err.message}`;
+    },
+  });
 
   // Minecraft kennt keinen Befehl für die Op-Liste, deshalb kommen alle drei Listen aus den Dateien.
   async function lists() {
@@ -85,12 +115,21 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
       players: list.value ? parsePlayers(list.value) : [],
       ...(known.value ?? { whitelist: [], ops: [], banned: [] }),
       backups: saved.value ?? null,
+      ...restarter.state(),
     };
   }
 
-  function action({ name }) {
+  async function action({ name, delay = 0 }) {
     if (!ACTIONS.includes(name)) throw new UserError(400, 'Unbekannte Aktion.');
+    if (delay === 0) return perform(name);
+    if (busy || name === 'start') throw new UserError(409, 'Das geht gerade nicht. Bitte kurz warten.');
+    await restarter.start(name, delay);
+    return { ok: true };
+  }
+
+  function perform(name) {
     if (busy) throw new UserError(409, 'Es läuft schon eine Aktion. Bitte kurz warten.');
+    restarter.cancel();
     busy = name;
     lastError = null;
     // Nicht abwarten: Stoppen kann 90 Sekunden dauern, so lange hält der Reverse Proxy keine Anfrage offen.
@@ -112,13 +151,113 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
 
   function player({ name, action }) {
     if (!Object.hasOwn(PLAYER_COMMANDS, action)) throw new UserError(400, 'Unbekannte Aktion.');
-    if (typeof name !== 'string' || !/^\w{1,16}$/.test(name)) throw new UserError(400, 'Das ist kein gültiger Minecraft-Name.');
-    return run(`${PLAYER_COMMANDS[action]} ${name}`);
+    return run(`${PLAYER_COMMANDS[action]} ${playerName(name)}`);
+  }
+
+  // Für Spieler, die gerade online sind. "value" kommt immer aus einer festen Liste.
+  const CONTROLS = {
+    gamemode: (name, { value }) => must(`gamemode ${pick(GAMEMODES, value)} ${name}`),
+    teleport: (name, { value }) => must(`tp ${name} ${playerName(value)}`),
+    give(name, { value, count }) {
+      if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) throw new UserError(400, `Die Anzahl muss zwischen 1 und ${MAX_COUNT} liegen.`);
+      return must(`give ${name} minecraft:${pick(Object.keys(ITEM_LABELS), value)} ${count}`);
+    },
+    effect: (name, { value, duration }) => must(`effect give ${name} minecraft:${pick(Object.keys(EFFECTS), value)} ${pick(EFFECT_DURATIONS, duration)} ${EFFECTS[value].level} true`),
+    async heal(name) {
+      await must(`effect give ${name} minecraft:instant_health 1 10 true`);
+      await must(`effect give ${name} minecraft:saturation 1 20 true`);
+    },
+    async 'clear-effects'(name) {
+      const { answer } = await run(`effect clear ${name}`);
+      if (!answer.startsWith('Target has no effects')) check(answer);
+    },
+    async 'death-spot'(name) {
+      const { answer } = await run(`data get entity ${name} LastDeathLocation`);
+      if (answer.startsWith('Found no')) throw new UserError(409, `${name} ist in dieser Welt noch nie gestorben.`);
+      check(answer);
+      const [, x, y, z] = answer.match(/pos: \[I; (-?\d+), (-?\d+), (-?\d+)\]/) ?? [];
+      const [, dimension] = answer.match(/dimension: "([a-z0-9_.:/-]+)"/) ?? [];
+      if (!x || !dimension) throw new UserError(502, 'Der Todesort ließ sich nicht lesen.');
+      if (Number(y) < (dimension === 'minecraft:overworld' ? -64 : 0)) throw new UserError(409, `${name} ist ins Leere gefallen. Dort ist kein Boden.`);
+      await must(`execute in ${dimension} run tp ${name} ${Number(x) + .5} ${y} ${Number(z) + .5}`);
+    },
+  };
+
+  async function control({ name, action, ...options }) {
+    if (!Object.hasOwn(CONTROLS, action)) throw new UserError(400, 'Unbekannte Aktion.');
+    await CONTROLS[action](playerName(name), options);
+    return { ok: true };
+  }
+
+  async function world() {
+    const ask = async (command, pattern) => (await run(command)).answer.match(pattern)?.[1] ?? null;
+    const rules = {};
+    for (const [id, { on }] of Object.entries(RULES)) {
+      const value = await ask(`gamerule ${id}`, /set to (\S+)$/);
+      rules[id] = value && value === on;
+    }
+    const time = await ask('time query time', /at (\d+) tick/);
+    return { rules, time: time && Number(time), difficulty: (await ask('difficulty', /is (\w+)$/))?.toLowerCase() ?? null };
+  }
+
+  const WORLD = {
+    async time({ value }) {
+      const target = TIMES[pick(Object.keys(TIMES), value)];
+      const now = check((await run('time query minecraft:day')).answer).match(/at (\d+) tick/)?.[1];
+      if (!now) throw new UserError(502, 'Die Uhrzeit im Spiel ließ sich nicht lesen.');
+      // Vorspulen statt setzen, sonst finge die Zählung der Tage von vorn an.
+      await must(`time add ${(target - now % DAY + DAY) % DAY}`);
+    },
+    weather: ({ value }) => must(`weather ${pick(WEATHER, value)}`),
+    async difficulty({ value }) {
+      const { answer } = await run(`difficulty ${pick(DIFFICULTIES, value)}`);
+      if (!/already/.test(answer)) check(answer);
+    },
+    rule({ value, on }) {
+      const rule = RULES[pick(Object.keys(RULES), value)];
+      if (typeof on !== 'boolean') throw new UserError(400, 'An oder aus fehlt.');
+      return must(`gamerule ${value} ${on ? rule.on : rule.off}`);
+    },
+  };
+
+  async function changeWorld({ set, ...options }) {
+    if (!Object.hasOwn(WORLD, set)) throw new UserError(400, 'Unbekannte Einstellung.');
+    await WORLD[set](options);
+    return world();
+  }
+
+  async function announce(text, big) {
+    // "say" ersetzt @a, @e und so weiter durch Spielernamen. Das unsichtbare Zeichen dahinter verhindert das.
+    await must(`say ${text.replaceAll('@', '@\u200c')}`);
+    if (!big) return;
+    // Große Schrift ist nach etwa 30 Zeichen breiter als der Bildschirm, dann die kleinere Zeile nehmen.
+    const [large, small] = text.length > 30 ? ['', text] : [text, ''];
+    await run('title @a times 10 70 20');
+    await run(`title @a subtitle ${JSON.stringify({ text: small })}`);
+    await run(`title @a title ${JSON.stringify({ text: large })}`);
+  }
+
+  async function message({ text, big }) {
+    const max = big ? 80 : 200;
+    if (typeof text !== 'string' || !text.trim() || text.length > max || /[\p{Cc}\p{Cs}§]/u.test(text)) throw new UserError(400, `Die Nachricht ist leer, länger als ${max} Zeichen oder enthält Sonderzeichen, die Minecraft nicht kennt.`);
+    await announce(text.trim(), Boolean(big));
+    return { ok: true };
+  }
+
+  async function cancel() {
+    if (!restarter.cancel('Abgebrochen, es geht weiter!')) throw new UserError(409, 'Es läuft gerade kein Countdown.');
+    return { ok: true };
+  }
+
+  function schedule(body) {
+    restarter.save(body);
+    return { ok: true };
   }
 
   async function backup() {
     const online = await ping({ host, port: gamePort }).catch(() => null);
     if (!online) throw new UserError(409, 'Für ein Backup muss der Server laufen.');
+    if (restarter.state().countdown) throw new UserError(409, 'Der Server startet oder stoppt gleich. Ein Backup geht danach wieder.');
     // Ein Neustart mitten im Backup würde eine kaputte Datei hinterlassen.
     if ((await backups()).running || backupRequested) throw new UserError(409, 'Es läuft schon ein Backup.');
     backupRequested = Date.now();
@@ -132,6 +271,23 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     return { ok: true };
   }
 
+  async function download(req, res) {
+    const name = new URL(req.url, 'http://panel').searchParams.get('file');
+    const { files, running } = await backups();
+    const file = files.find((entry) => entry.name === name);
+    if (!file) throw new UserError(404, 'Dieses Backup gibt es nicht mehr.');
+    if (running && file === files[0]) throw new UserError(409, 'Dieses Backup wird gerade noch geschrieben.');
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': file.size,
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+    });
+    await pipeline(createReadStream(join(backupDir, name)), res).catch((err) => {
+      // Abgebrochene Downloads sind kein Fehler.
+      if (err.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw err;
+    });
+  }
+
   async function run(text) {
     try {
       return { answer: (await rcon(text)).replace(/§./g, '') };
@@ -141,6 +297,13 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
       throw new UserError(502, 'Der Server nimmt gerade keine Befehle an. Läuft er schon?');
     }
   }
+
+  function check(answer) {
+    if (/^No (player|entity) was found/.test(answer)) throw new UserError(409, 'Der Spieler ist gerade nicht online.');
+    if (FAILED.test(answer)) throw new UserError(502, `Minecraft sagt: ${answer}`);
+    return answer;
+  }
+  const must = async (command) => check((await run(command)).answer);
 
   async function logs(req, res) {
     const abort = new AbortController();
@@ -167,7 +330,19 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     'POST action': action,
     'POST command': command,
     'POST player': player,
+    'POST control': control,
+    'GET world': world,
+    'POST world': changeWorld,
+    'POST message': message,
+    'POST cancel': cancel,
+    'POST schedule': schedule,
     'POST backup': backup,
+    'GET catalog': () => ({
+      items: Object.fromEntries(Object.entries(ITEMS).map(([group, items]) => [group, Object.entries(items)])),
+      effects: Object.entries(EFFECTS).map(([id, { label }]) => [id, label]),
+      rules: Object.entries(RULES).map(([id, { label, hint }]) => ({ id, label, hint })),
+    }),
+    'STREAM download': download,
     'STREAM logs': logs,
   };
 }
