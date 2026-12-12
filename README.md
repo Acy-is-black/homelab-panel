@@ -28,7 +28,7 @@ Unter `/minecraft` liegt die Oberfläche für einen Minecraft-Server in Docker (
 | `NPM_URL` | Adresse vom Nginx Proxy Manager, zum Beispiel `http://192.168.1.20:81` |
 | `NPM_USER`, `NPM_PASSWORD` | ein eigener Nutzer nur für das Panel, siehe unten |
 
-**Nutzer im Nginx Proxy Manager anlegen**: **Users → Add User**, kein Administrator, ohne zweiten Faktor. Bei den Rechten **Item Visibility: All Items** und **Proxy Hosts: Manage**, alles andere auf **Hidden**. Das Passwort in Vaultwarden speichern.
+**Nutzer im Nginx Proxy Manager anlegen**: **Users → Add User**, kein Administrator, ohne zweiten Faktor. Bei den Rechten **Item Visibility: All Items** und **Proxy Hosts: Manage**, **Access Lists** und **Certificates** auf **View Only** (ausblenden geht dort nicht), alles andere auf **Hidden**. Das Passwort in Vaultwarden speichern.
 
 ### 3. Adresse (AdGuard Home)
 **Filter → DNS-Umschreibungen → Hinzufügen**: `panel.home.arpa` → IP des Docker-Hosts. Nicht nötig, wenn es schon einen Eintrag `*.home.arpa` gibt.
