@@ -1,5 +1,5 @@
 // Panel zum Ausprobieren ohne echten Server: npm run demo → http://localhost:8080
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMinecraft } from '../src/modules/minecraft.js';
@@ -10,6 +10,7 @@ import { startFakes } from './fakes.js';
 process.env.TZ = 'Europe/Berlin';
 const { world, config } = await startFakes({ password: 'demo', radius: 40 });
 world.actionDelay = 4000;
+writeFileSync(join(config.dataDir, 'logs', 'latest.log'), Array.from({ length: 300 }, (_, i) => `[12:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}] [Server thread/${i % 40 ? 'INFO' : 'WARN'}]: ${i % 40 ? `${i % 3 ? 'Steve' : 'Alex_01'} moved ${i}` : "Can't keep up!"}`).join('\n'));
 const dataDir = mkdtempSync(join(tmpdir(), 'panel-demo-'));
 const { server } = createPanel({
   dataDir,

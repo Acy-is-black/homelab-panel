@@ -51,17 +51,17 @@ let worldAsked = 0;
 let countdownEnd = 0;
 const scene = createScene($('scene'), $('tags'), (name) => openControl(name));
 
-async function api(path, body) {
-  const res = await fetch(`/api/${path}`, body && {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  }).catch(() => { throw new Error('Das Panel antwortet nicht. Es wird automatisch weiter versucht.'); });
-  const data = await res.json().catch(() => ({}));
+async function request(path, options) {
+  const res = await fetch(`/api/${path}`, options).catch(() => { throw new Error('Das Panel antwortet nicht. Es wird automatisch weiter versucht.'); });
   if (res.status === 401 && path.includes('/')) showLogin();
-  if (!res.ok) throw new Error(data.error ?? `Fehler ${res.status}`);
-  return data;
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Fehler ${res.status}`);
+  return res;
 }
+const api = async (path, body) => (await request(path, body && {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})).json();
 
 function showLogin() {
   clearTimeout(pollTimer);
@@ -650,7 +650,7 @@ let selection = null;
 const map = createMapView($('map'), { onPick: (next) => { selection = next; renderSide(); } });
 
 async function loadMap() {
-  // Verborgene Karte (anderer Bereich am Handy, anderer Tab) nicht abfragen, außer beim ersten Mal wegen der Orte.
+  // Verborgene Karte (anderer Reiter) nicht abfragen, außer beim ersten Mal wegen der Orte.
   if (mapData.loaded && (!map.visible() || document.hidden)) return;
   try {
     mapData = { ...await api('minecraft/map'), loaded: true };
@@ -670,7 +670,7 @@ function setDimension(dimension, spot) {
 }
 
 function showOnMap({ dimension, x, z }) {
-  if (getComputedStyle(document.querySelector('nav')).display !== 'none') showTab('map');
+  showTab('map');
   setDimension(dimension, { x, z });
   selection = null;
   renderSide();
@@ -1035,22 +1035,167 @@ function renderTick() {
   $('tick').dataset.load = load;
 }
 
-// Ältere Logs erst laden, wenn jemand sie aufklappt.
-$('logfiles').addEventListener('toggle', async () => {
-  if (!$('logfiles').open) return;
-  const list = $('logfiles').querySelector('ul');
+// Logs
+const MAX_FOUND_LINES = 2000;
+let logLines = [];
+const logPath = () => `minecraft/logfile?file=${encodeURIComponent($('log-file').value)}`;
+function renderLogFile() {
+  const wanted = $('log-search').value.trim().toLowerCase(), box = $('log-old');
+  const found = logLines.filter((line) => line.toLowerCase().includes(wanted));
+  box.replaceChildren(...found.slice(-MAX_FOUND_LINES).map((line) => logLine(line)));
+  box.scrollTop = box.scrollHeight;
+  const count = `${found.length.toLocaleString('de-DE')} ${wanted ? 'Treffer' : 'Zeilen'}`;
+  $('log-result').textContent = found.length > MAX_FOUND_LINES ? `${count}, hier stehen die letzten ${MAX_FOUND_LINES.toLocaleString('de-DE')}.` : `${count}.`;
+}
+async function loadLogFile() {
+  const file = $('log-file').value;
+  if (!file) return;
+  $('log-result').textContent = 'Einen Moment …';
+  $('log-download').href = `/api/${logPath()}`;
+  $('log-download').download = file.replace(/\.gz$/, '');
+  $('log-download').hidden = false;
   try {
-    list.replaceChildren(...(await api('minecraft/logfiles')).map(({ name, size, time }) => {
-      const row = element('li', ''), link = element('a', name);
-      link.href = `/api/minecraft/logfile?file=${encodeURIComponent(name)}`;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      row.append(link, element('span', `${new Date(time).toLocaleDateString('de-DE')}, ${Math.ceil(size / 1024).toLocaleString('de-DE')} KB`, 'muted'));
+    const text = await (await request(logPath())).text();
+    if (file !== $('log-file').value) return;
+    // Die Verbindungen des Panels selbst stehen alle paar Sekunden im Log und stören nur.
+    logLines = text.split(/\r?\n/).filter((line) => line && !RCON_NOISE.test(line));
+    renderLogFile();
+  } catch (err) {
+    logLines = [];
+    $('log-old').replaceChildren();
+    $('log-result').textContent = err.message;
+  }
+}
+async function loadLogFiles() {
+  try {
+    const before = $('log-file').value, list = await api('minecraft/logfiles');
+    $('log-file').replaceChildren(...list.map(({ name, size, time }) => new Option(`${name} (${new Date(time).toLocaleDateString('de-DE')}, ${Math.ceil(size / 1024).toLocaleString('de-DE')} KB)`, name)));
+    if (list.some(({ name }) => name === before)) $('log-file').value = before;
+    if (!list.length) $('log-result').textContent = 'Noch keine Logs da.';
+    loadLogFile();
+  } catch (err) {
+    $('log-result').textContent = err.message;
+  }
+}
+$('log-file').addEventListener('change', loadLogFile);
+$('log-search').addEventListener('input', renderLogFile);
+
+// Dateien
+const editor = $('editor').querySelector('textarea');
+let here = '', entry = null;
+const inside = (folder, name) => folder ? `${folder}/${name}` : name;
+const parent = (path) => path.split('/').slice(0, -1).join('/');
+const fileUrl = (path, time) => `minecraft/file?path=${encodeURIComponent(path)}${time === undefined ? '' : `&time=${time}`}`;
+// Das Textfeld macht aus jedem Zeilenende ein \n.
+const unsaved = () => Boolean(entry?.editable) && editor.value !== entry.text.replace(/\r\n?/g, '\n');
+const leaveFile = async () => !unsaved() || confirmAction('Änderungen verwerfen?', 'Du hast diese Datei geändert, aber noch nicht gespeichert.', 'Verwerfen');
+addEventListener('beforeunload', (event) => { if (unsaved()) event.preventDefault(); });
+
+async function openPath(path, done = '') {
+  try {
+    entry = await api('minecraft/files', { path });
+    here = path;
+    renderEntry();
+    $('files-result').textContent = done;
+  } catch (err) {
+    $('files-result').textContent = err.message;
+  }
+}
+function renderEntry() {
+  const { entries, locked, free, text, note, editable } = entry, names = here ? here.split('/') : [];
+  $('crumbs').replaceChildren(...['Server', ...names].map((name, index) => {
+    const button = element('button', name), path = names.slice(0, index).join('/');
+    if (index === names.length) button.setAttribute('aria-current', 'location');
+    button.addEventListener('click', async () => { if (await leaveFile()) openPath(path); });
+    return button;
+  }));
+  if (entries) $('files-free').textContent = `${gigabytes(free)} GB frei`;
+  $('files-note').textContent = [locked, note].filter(Boolean).join(' ');
+  $('folder').hidden = !entries;
+  $('folder-tools').hidden = Boolean(locked);
+  $('editor').hidden = Boolean(entries);
+  $('entry-tools').hidden = !here || Boolean(locked);
+  $('entry-tools').open = false;
+  $('rename-form').elements.name.value = names.at(-1) ?? '';
+  if (entries) {
+    $('entries').replaceChildren(...entries.map(({ name, folder, size, time }) => {
+      const row = element('li', ''), button = element('button', '');
+      button.append(iconCanvas(folder ? 'files' : 'logs'), element('b', name), element('small', folder ? 'Ordner' : `${size < 1024 ? `${size} Byte` : size < 2 ** 20 ? `${Math.ceil(size / 1024)} KB` : megabytes(size)}, ${new Date(time).toLocaleDateString('de-DE')}`));
+      button.addEventListener('click', () => openPath(inside(here, name)));
+      row.append(button);
       return row;
     }));
-  } catch (err) {
-    list.replaceChildren(element('li', err.message, 'error'));
+    if (!entries.length) $('entries').append(element('li', 'Dieser Ordner ist leer.', 'empty'));
+    return;
   }
+  editor.hidden = text === null;
+  editor.value = text ?? '';
+  editor.readOnly = !editable;
+  editor.scrollTop = 0;
+  $('file-save').hidden = !editable;
+  $('file-download').href = `/api/${fileUrl(here)}`;
+  $('file-download').download = names.at(-1);
+}
+const sendFile = (path, time, body) => request(fileUrl(path, time), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body });
+
+$('editor').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('file-save').disabled = true;
+  try {
+    const text = entry.text.includes('\r\n') ? editor.value.replaceAll('\n', '\r\n') : editor.value;
+    await sendFile(here, entry.time, text);
+    const scroll = editor.scrollTop;
+    await openPath(here, 'Gespeichert. Die Fassung davor liegt daneben mit der Endung „.vorher“. Der Server übernimmt die meisten Änderungen erst nach einem Neustart.');
+    editor.scrollTop = scroll;
+  } catch (err) {
+    $('files-result').textContent = err.message;
+  }
+  $('file-save').disabled = false;
+});
+$('upload').addEventListener('click', () => $('upload-file').click());
+$('upload-file').addEventListener('change', async () => {
+  const folder = here, known = entry.entries, files = [...$('upload-file').files], failed = [];
+  $('upload-file').value = '';
+  $('upload').disabled = true;
+  let sent = 0;
+  for (const file of files) {
+    const old = known.find(({ name }) => name === file.name);
+    if (old && !await confirmAction(`„${file.name}“ ersetzen?`, 'Die Datei gibt es hier schon. Die alte bleibt daneben mit der Endung „.vorher“.', 'Ersetzen')) continue;
+    $('files-result').textContent = `${file.name} wird hochgeladen …`;
+    try {
+      await sendFile(inside(folder, file.name), old?.time, file);
+      sent++;
+    } catch (err) {
+      failed.push(`${file.name}: ${err.message}`);
+    }
+  }
+  $('upload').disabled = false;
+  const result = [...(sent ? [`${sent} ${sent === 1 ? 'Datei' : 'Dateien'} hochgeladen.`] : []), ...failed].join(' ');
+  if (here === folder && entry.entries) openPath(folder, result);
+  else $('files-result').textContent = result;
+});
+async function changeEntry(route, body, next, done) {
+  try {
+    await api(`minecraft/${route}`, body);
+    await openPath(next, done);
+  } catch (err) {
+    $('files-result').textContent = err.message;
+  }
+}
+$('folder-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target, name = form.elements.name.value.trim();
+  form.reset();
+  changeEntry('folder', { path: inside(here, name) }, here, `Ordner „${name}“ angelegt.`);
+});
+$('rename-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const name = event.target.elements.name.value.trim();
+  if (await leaveFile()) changeEntry('rename', { path: here, name }, inside(parent(here), name), 'Umbenannt.');
+});
+$('entry-remove').addEventListener('click', async () => {
+  const name = here.split('/').at(-1);
+  if (await confirmAction(`„${name}“ löschen?`, entry.entries ? 'Das geht nur, wenn der Ordner leer ist.' : 'Die Datei ist dann weg. Zurück kommt sie nur aus einem Backup.', 'Löschen')) changeEntry('remove', { path: here }, parent(here), `„${name}“ ist gelöscht.`);
 });
 
 function addChat(event) {
@@ -1081,9 +1226,7 @@ $('message-form').addEventListener('submit', async (event) => {
 
 const RCON_NOISE = /^\[[\d:]+\] \[[^\]]*\]: Thread RCON Client \S+ (started|shutting down|stopped)$/;
 
-function addLine(text, kind) {
-  const log = $('log');
-  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+function logLine(text, kind) {
   const line = document.createElement('div');
   const [, time, level, message] = (!kind && text.match(/^\[([\d:]+)\] \[[^\]]*\/(\w+)\]: (.*)$/)) || [];
   if (time) {
@@ -1093,7 +1236,13 @@ function addLine(text, kind) {
     line.textContent = text;
   }
   line.className = kind ?? (/^(ERROR|FATAL)$/.test(level) ? 'fail' : level === 'WARN' ? 'warn' : RCON_NOISE.test(text) ? 'rcon' : '');
-  log.append(line);
+  return line;
+}
+
+function addLine(text, kind) {
+  const log = $('log');
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.append(logLine(text, kind));
   // Zuerst RCON-Zeilen wegwerfen, sonst verdrängen sie die wichtigen.
   if (log.childElementCount > MAX_LINES) (log.querySelector('.rcon') ?? log.firstChild).remove();
   if (atEnd) log.scrollTop = log.scrollHeight;
@@ -1165,22 +1314,27 @@ $('command-form').command.addEventListener('keydown', (event) => {
 
 for (const heading of document.querySelectorAll('#panel h2')) blockHeading(heading);
 
-// Am Handy zeigt die untere Leiste immer einen Bereich.
 function showTab(name) {
   document.querySelector('[data-tab]').dataset.tab = name;
   for (const button of document.querySelectorAll('[data-show]')) {
     if (button.dataset.show === name) button.setAttribute('aria-current', 'true');
     else button.removeAttribute('aria-current');
   }
+  document.querySelector('[aria-current=true]').scrollIntoView({ block: 'nearest', inline: 'center' });
+  if (name === 'logs') loadLogFiles();
+  // Wer gerade eine Datei offen hat, findet sie unverändert wieder.
+  if (name === 'files' && (!entry || entry.entries)) openPath(here);
   for (const id of ['log', 'chat']) $(id).scrollTop = $(id).scrollHeight;
 }
 for (const button of document.querySelectorAll('[data-show]')) {
   button.prepend(iconCanvas(button.dataset.show));
   button.addEventListener('click', () => {
+    const stuck = document.querySelector('nav').getBoundingClientRect().top <= 0;
     showTab(button.dataset.show);
-    // Karte, Chat und Konsole brauchen am Handy die ganze Höhe.
-    if (['map', 'chat', 'console'].includes(button.dataset.show)) document.querySelector(`[data-area=${button.dataset.show}]`).scrollIntoView();
-    else scrollTo(0, 0);
+    // Am Handy brauchen manche Bereiche die ganze Höhe. Am PC nur nach oben, wenn die Reiter schon am Rand kleben.
+    const phone = matchMedia('(max-width: 759px)').matches;
+    if (phone ? ['map', 'chat', 'console', 'logs', 'files'].includes(button.dataset.show) : stuck) document.querySelector(`[data-area=${button.dataset.show}]`).scrollIntoView();
+    else if (phone) scrollTo(0, 0);
   });
 }
 showTab('players');

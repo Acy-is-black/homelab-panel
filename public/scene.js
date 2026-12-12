@@ -96,13 +96,16 @@ export function faceCanvas(name) {
   return canvas;
 }
 
-// 8 × 8 Pixel für die untere Leiste am Handy, jede Zahl ist eine Zeile.
+// 8 × 8 Pixel für die Reiter, jede Zahl ist eine Zeile.
 const ICONS = {
   players: [126, 255, 255, 153, 255, 231, 195, 126],
   chat: [255, 255, 129, 255, 135, 255, 48, 32],
   world: [60, 110, 223, 143, 199, 227, 102, 60],
   target: [24, 126, 66, 219, 219, 66, 126, 24],
-  server: [3, 3, 27, 27, 219, 219, 219, 219],
+  logs: [254, 130, 186, 130, 186, 130, 178, 254],
+  files: [0, 240, 255, 129, 129, 129, 255, 0],
+  backups: [0, 126, 255, 255, 231, 255, 255, 126],
+  settings: [24, 90, 126, 231, 231, 126, 90, 24],
   map: [195, 231, 189, 165, 165, 189, 231, 195],
   console: [0, 192, 96, 48, 96, 192, 15, 15],
 };
