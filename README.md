@@ -1,6 +1,6 @@
 # Homelab-Panel
 
-Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler verwalten und steuern, Welt einstellen, Chat, Live-Konsole, Starten/Stoppen/Neustarten mit Countdown, täglicher Neustart, Backups.
+Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler verwalten und steuern, Inventar ansehen, Karte mit Orten, Bestenliste, Events, Welt und alle Spielregeln einstellen, Chat, Live-Konsole, ältere Logs, Starten/Stoppen/Neustarten mit Countdown, täglicher Neustart, Backups.
 
 ## Einrichten
 
@@ -47,6 +47,9 @@ Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 ## Gut zu wissen
 - **Backup jetzt** startet den Container `minecraft-backup` neu, der dann sofort sichert. Der Abstand bis zum nächsten automatischen Backup beginnt damit von vorn.
 - Namen, die im Minecraft-Stack unter `WHITELIST` oder `OPS` stehen, kommen nach jedem Neustart zurück. Dauerhaft entfernen geht nur dort.
+- **Karte**: zeichnet das Panel selbst aus den gespeicherten Weltdateien, ohne Zusatzprogramm und ohne fremde Server. Sie zeigt nur Gebiete, in denen schon jemand war, und Neues erst, wenn Minecraft gespeichert hat.
+- **Bestenliste** und Inventare von Spielern, die nicht da sind, stammen vom letzten Speichern.
+- **Events** (Feuerwerk, Schatzsuche, Wettrennen) verändern keine Bauten. Eine Schatztruhe landet nur in einem leeren Block und verschwindet, wenn sie niemand findet.
 - **Steuern** (Heilen, Items, Teleportieren …) erscheint nur bei Spielern, die gerade online sind.
 - **Täglicher Neustart**: gilt in der Zeitzone, die in `compose.yaml` unter `TZ` steht. Er fällt aus, wenn der Server gestoppt ist, und wartet, solange ein Backup läuft.
 - Ein Backup zurückspielen kann das Panel nicht.

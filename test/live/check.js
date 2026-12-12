@@ -78,6 +78,7 @@ for (const [id, { on, standard }] of Object.entries(RULES)) assert.equal(w.rules
 
 for (const value of ['peaceful', 'hard', 'normal', 'normal', 'easy']) assert.equal((await post('minecraft/world', { set: 'difficulty', value })).difficulty, value);
 for (const value of WEATHER.toReversed()) assert.equal((await post('minecraft/world', { set: 'weather', value })).weather, value);
+console.log('Spielzeit', (await post('minecraft/command', { command: 'time query gametime' })).answer);
 for (const value of ['night', 'morning', 'evening', 'noon']) {
   const before = w.time;
   w = await post('minecraft/world', { set: 'time', value });

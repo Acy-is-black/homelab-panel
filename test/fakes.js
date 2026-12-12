@@ -19,7 +19,7 @@ const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1'
 const varint = (n) => { const out = []; do { out.push((n & 127) | (n > 127 ? 128 : 0)); n >>>= 7; } while (n); return Buffer.from(out); };
 
 export async function startFakes({ password, radius }) {
-  const world = { running: true, commands: [], requests: [], logClients: new Set(), actionDelay: 50, rconConnections: 0, ticks: 11 * 24_000 + 8500, difficulty: 'Easy', rules: { keep_inventory: 'true' }, weather: 'clear', chest: false, positions: { Alex_01: ['overworld', 60.5, 71, -35.2], Steve: ['overworld', -12.5, 72, 18.9] }, deaths: { Steve: '{pos: [I; 12, 64, -30], dimension: "minecraft:the_nether"}' } };
+  const world = { running: true, commands: [], requests: [], logClients: new Set(), actionDelay: 50, rconConnections: 0, ticks: 11 * 24_000 + 8500, difficulty: 'Easy', rules: { keep_inventory: 'true' }, weather: 'clear', gameTime: 5000, chest: false, positions: { Alex_01: ['overworld', 60.5, 71, -35.2], Steve: ['overworld', -12.5, 72, 18.9] }, deaths: { Steve: '{pos: [I; 12, 64, -30], dimension: "minecraft:the_nether"}' } };
 
   const root = mkdtempSync(join(tmpdir(), 'panel-welt-'));
   const dataDir = join(root, 'data'), backupDir = join(root, 'backups');
@@ -50,7 +50,8 @@ export async function startFakes({ password, radius }) {
     if (text === 'list') return 'There are 2 of a max of 10 players online: Alex_01, Steve';
     if (text === 'tick query') return 'The game is running normallyTarget tick rate: 20.0 per second.Average time per tick: 3.4ms (Target: 50.0ms)Percentiles: P50: 3.1ms P95: 6.0ms P99: 9.2ms, sample: 100';
     if (text.startsWith('execute if predicate')) return text.includes(world.weather === 'thunder' ? 'ing"' : world.weather === 'rain' ? '"raining"' : '-') ? 'Test passed' : 'Test failed';
-    if (command === 'weather') world.weather = a;
+    if (command === 'weather') setTimeout(() => { world.weather = a; world.gameTime += 200; }, 300);
+    if (text === 'time query gametime') return `The time is ${world.gameTime}`;
     if (text.includes('run setblock ~ ~ ~ minecraft:chest')) { world.chest = true; const [, x, z] = text.match(/positioned (-?\d+) 0 (-?\d+)/); return `Changed the block at ${x}, 70, ${z}`; }
     if (text.endsWith('data get block ~ ~ ~ LootTable')) return world.chest ? '1, 70, 1 has the following block data: "minecraft:chests/buried_treasure"' : 'Found no elements matching LootTable';
     if (text === 'help') return 'h'.repeat(9000);

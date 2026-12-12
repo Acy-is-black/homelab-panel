@@ -322,15 +322,21 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     return { ok: true };
   }
 
+  // Minecraft blendet das Wetter über Sekunden ein, ohne Spieler steht die Zeit sogar still. Bis dahin gilt das gewählte.
+  let newWeather = null;
+  const gameTime = async () => Number((await run('time query gametime')).answer.match(/\d+/)?.[0] ?? NaN);
+
   async function world() {
     const ask = async (command, pattern) => (await run(command)).answer.match(pattern)?.[1] ?? null;
-    const weather = async (kind) => (await run(`execute if predicate {"condition":"minecraft:weather_check","${kind}":true}`)).answer.startsWith('Test passed');
+    const passed = async (kind) => (await run(`execute if predicate {"condition":"minecraft:weather_check","${kind}":true}`)).answer.startsWith('Test passed');
     const rules = Object.fromEntries(await Promise.all(Object.entries(RULES).map(async ([id, { on }]) => {
       const value = await ask(`gamerule ${id}`, /set to (\S+)$/);
       return [id, value && (on ? value === on : Number(value))];
     })));
     const time = await ask('time query time', /at (\d+) tick/);
-    return { rules, weather: await weather('thundering') ? 'thunder' : await weather('raining') ? 'rain' : 'clear', time: time && Number(time), difficulty: (await ask('difficulty', /is (\w+)$/))?.toLowerCase() ?? null };
+    if (newWeather && !(await gameTime() < newWeather.until)) newWeather = null;
+    const weather = newWeather?.value ?? (await passed('thundering') ? 'thunder' : await passed('raining') ? 'rain' : 'clear');
+    return { rules, weather, time: time && Number(time), difficulty: (await ask('difficulty', /is (\w+)$/))?.toLowerCase() ?? null };
   }
 
   const WORLD = {
@@ -341,7 +347,10 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
       // Vorspulen statt setzen, sonst finge die Zählung der Tage von vorn an.
       await must(`time add ${(target - now % DAY + DAY) % DAY}`);
     },
-    weather: ({ value }) => must(`weather ${pick(WEATHER, value)}`),
+    async weather({ value }) {
+      await must(`weather ${pick(WEATHER, value)}`);
+      newWeather = { value, until: await gameTime() + 200 };
+    },
     async difficulty({ value }) {
       const { answer } = await run(`difficulty ${pick(DIFFICULTIES, value)}`);
       if (!/already/.test(answer)) check(answer);

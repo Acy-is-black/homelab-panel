@@ -144,7 +144,10 @@ test('Welt: Stand lesen, ändern, nur feste Werte', async () => {
   assert.equal(w.time, day * 24_000 + 13_000);
   w = await set({ set: 'time', value: 'noon' });
   assert.equal(w.time, (day + 1) * 24_000 + 6000, 'spult vor, statt die Tage zurückzusetzen');
-  await set({ set: 'weather', value: 'thunder' });
+  assert.equal((await set({ set: 'weather', value: 'thunder' })).weather, 'thunder', 'gilt sofort, auch wenn es erst aufzieht');
+  while (fakes.world.weather !== 'thunder') await new Promise((r) => setTimeout(r, 20));
+  fakes.world.weather = 'rain';
+  assert.equal((await (await get('minecraft/world')).json()).weather, 'rain', 'danach zählt wieder das Spiel');
   assert.ok(fakes.world.commands.includes('weather thunder'));
   const before = fakes.world.commands.length;
   for (const body of [{ set: 'time', value: '0\nop x' }, { set: 'weather', value: 'clear 5' }, { set: 'difficulty', value: 'toString' }, { set: 'rule', value: 'constructor', on: true },
