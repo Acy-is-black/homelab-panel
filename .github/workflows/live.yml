@@ -1,5 +1,7 @@
 name: Echter Server
 on:
+  push:
+    branches-ignore: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -12,7 +14,7 @@ jobs:
     permissions:
       contents: read
     env:
-      MC_VERSION: ${{ inputs.version }}
+      MC_VERSION: ${{ inputs.version || '26.4' }}
       RCON_PASSWORD: nur-fuer-diesen-test
     steps:
       - uses: actions/checkout@v4
