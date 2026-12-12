@@ -80,10 +80,13 @@ for (const value of ['night', 'morning', 'evening', 'noon']) {
 // Ohne Spieler: Minecraft prüft erst die Namen, dann ob jemand da ist.
 for (const value of Object.keys(ITEM_LABELS)) await post('minecraft/control', { name: 'Niemand', action: 'give', value, count: 1 }, 409);
 
-await player('Dinnerbone', 'whitelist-add');
+// Die Whitelist kennt nur echte Konten, die Testspieler haben keins.
+await post('minecraft/command', { command: 'whitelist off' });
 const one = await join('jeb_'), two = await join('Dinnerbone');
 await until('zwei Spieler online', (s) => s.players.length === 2);
 await chatHas('joined|jeb_|ist da');
+one.say('Hallo, ist da jemand?');
+await chatHas('say|jeb_|Hallo, ist da jemand?');
 const control = (body, expected) => post('minecraft/control', { name: 'jeb_', ...body }, expected);
 const data = async (path) => (await post('minecraft/command', { command: `data get entity jeb_ ${path}` })).answer;
 for (const value of GAMEMODES.toReversed()) await control({ action: 'gamemode', value });

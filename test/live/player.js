@@ -46,6 +46,12 @@ export async function join(name) {
   const version = await protocol();
   let phase = 'login', seen = '';
   return new Promise((resolve, reject) => {
+    // Text, Zeit, Salz, keine Signatur, keine gelesenen Nachrichten
+    const say = (text) => {
+      const time = Buffer.alloc(8);
+      time.writeBigInt64BE(BigInt(Date.now()));
+      send(9, string(text), time, Buffer.alloc(8), Buffer.alloc(1), varint(0), Buffer.alloc(3), Buffer.alloc(1));
+    };
     const { socket, send, hello } = open((id, body) => {
       if (phase === 'login') {
         if (id === 0) reject(new Error(`${name} darf nicht rein: ${body}`));
@@ -61,7 +67,7 @@ export async function join(name) {
         if (id === 33) console.log(`${name} getrennt: ${body}`);
         if (id === 46) send(28, body);
         if (id === 74) send(0, varint(readVarint(body).value));
-        if (id === 51) { send(44); resolve({ respawn: () => send(12, varint(0)), leave: () => socket.end(), saw: (text) => seen.includes(text) }); }
+        if (id === 51) { send(44); resolve({ say, respawn: () => send(12, varint(0)), leave: () => socket.end(), saw: (text) => seen.includes(text) }); }
         if (body.length < 2000) seen += body.toString();
       }
     });
