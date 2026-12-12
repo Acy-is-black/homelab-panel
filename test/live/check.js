@@ -277,6 +277,8 @@ assert.deepEqual([await there('overworld'), await there('the_nether'), await the
 await reset('end', 'Ende');
 await reload('the_end');
 assert.deepEqual([await there('overworld'), await there('the_end')], [true, false]);
+// Nach jedem Neustart schaltet der Stack die Whitelist wieder ein.
+await say('whitelist off');
 const again2 = await join('jeb_');
 await until('jeb_ ist wieder da', (s) => s.players.includes('jeb_'));
 await say('execute in minecraft:the_end run tp jeb_ 10 110 10');
