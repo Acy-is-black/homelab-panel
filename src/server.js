@@ -32,7 +32,7 @@ async function readJson(req) {
   return body;
 }
 
-// modules: { name: { 'GET x': fn, 'POST y': fn(body), 'STREAM z': fn(req, res) } } → /api/<name>/x
+// modules: { name: { 'GET x': fn, 'POST y': fn(body), 'STREAM z': fn(req, res), 'UPLOAD z': fn(req) } } → /api/<name>/x
 export function createPanel({ dataDir, modules }) {
   const auth = createAuth(dataDir);
 
@@ -60,6 +60,12 @@ export function createPanel({ dataDir, modules }) {
     const own = (key) => Object.hasOwn(module, key) && module[key];
     const stream = req.method === 'GET' && own(`STREAM ${route}`);
     if (stream) return stream(req, res);
+    const upload = req.method === 'POST' && own(`UPLOAD ${route}`);
+    if (upload) {
+      // Wie bei readJson: Diesen Typ dürfen andere Webseiten nicht ungefragt schicken (CSRF).
+      if (req.headers['content-type'] !== 'application/octet-stream') throw new UserError(415, 'Datei erwartet.');
+      return send(await upload(req));
+    }
     const handler = own(`${req.method} ${route}`);
     if (!handler) throw new UserError(404, 'Nicht gefunden.');
     send(await handler(req.method === 'POST' ? await readJson(req) : undefined));

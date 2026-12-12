@@ -10,6 +10,7 @@ import { ITEM_IDS } from '../../public/items.js';
 import { createDocker } from '../docker.js';
 import { UserError } from '../errors.js';
 import { createEvents } from '../events.js';
+import { createFiles } from '../files.js';
 import { createMap, DIMENSIONS } from '../map.js';
 import { ping } from '../ping.js';
 import { createPlayers, parsePlayer } from '../players.js';
@@ -87,6 +88,13 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
   const settings = createSettings({
     dataDir,
     env: async () => Object.fromEntries((await docker.inspect()).Config.Env.map((entry) => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)])),
+  });
+  const folders = createFiles({
+    dataDir,
+    secret: rconPassword,
+    level: async () => (await settings.properties().catch(() => ({})))['level-name'],
+    idle,
+    free: worldOptions?.free,
   });
   const worlds = createWorlds({
     dataDir,
@@ -500,6 +508,8 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     return settings.list();
   }
 
+  const query = (req, key) => new URL(req.url, 'http://panel').searchParams.get(key);
+
   function startBackup() {
     backupRequested = Date.now();
     // Der Backup-Container sichert nach jedem Start. So braucht das Panel kein "exec", also keine fremden Befehle im Container.
@@ -601,6 +611,12 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     'GET map': getMap,
     'GET stats': files.stats,
     'GET logfiles': logFiles,
+    'POST files': folders.open,
+    'POST folder': folders.folder,
+    'POST rename': folders.rename,
+    'POST remove': folders.remove,
+    'UPLOAD file': (req) => folders.save({ path: query(req, 'path'), time: query(req, 'time') }, req, Number(req.headers['content-length'])),
+    'STREAM file': (req, res) => folders.download(query(req, 'path'), res),
     'POST places': changePlaces,
     'POST inspect': inspect,
     'POST event': event,

@@ -17,8 +17,13 @@ const STOP_MS = 3 * 60_000;
 const START_MS = 10 * 60_000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const freeSpace = async (dir) => { const { bavail, bsize } = await statfs(dir); return bavail * bsize; };
+export const freeSpace = async (dir) => { const { bavail, bsize } = await statfs(dir); return bavail * bsize; };
 const gigabytes = (bytes) => `${(bytes / 2 ** 30).toLocaleString('de-DE', { maximumFractionDigits: 1 })} GB`;
+
+export async function needSpace(dir, size, free) {
+  const left = await free(dir);
+  if (left < size + RESERVE) throw new UserError(409, `Es ist zu wenig Speicher frei: ${gigabytes(left)}, nötig sind etwa ${gigabytes(size + RESERVE)}.`);
+}
 
 async function folderSize(dir) {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
@@ -38,11 +43,6 @@ export function createWorlds({ dataDir, backupDir, stateDir, docker, backup, las
   async function until(ms, test) {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(pollMs)) if (await test().catch(() => false)) return true;
     return false;
-  }
-
-  async function needSpace(dir, size) {
-    const left = await free(dir);
-    if (left < size + RESERVE) throw new UserError(409, `Es ist zu wenig Speicher frei: ${gigabytes(left)}, nötig sind etwa ${gigabytes(size + RESERVE)}.`);
   }
 
   async function needWrite() {
@@ -132,7 +132,7 @@ export function createWorlds({ dataDir, backupDir, stateDir, docker, backup, las
         step('check');
         const { size, level } = await readArchive(archive);
         if (!level) throw new UserError(409, 'In diesem Backup ist keine Welt.');
-        await needSpace(dataDir, size);
+        await needSpace(dataDir, size, free);
         step('unpack');
         await mkdir(at(NEW));
         await readArchive(archive, at(NEW));
@@ -184,7 +184,7 @@ export function createWorlds({ dataDir, backupDir, stateDir, docker, backup, las
         if (!archive && !items.some((item) => existsSync(at(item)))) throw new UserError(409, 'Da gibt es noch nichts zum Zurücksetzen.');
         if (archive && !/\.(tar\.gz|tgz)$/.test(archive)) throw new UserError(409, 'Nur Backups mit der Endung .tar.gz lassen sich zurückspielen.');
         await needWrite();
-        await needSpace(backupDir, await lastBackup());
+        await needSpace(backupDir, await lastBackup(), free);
         const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().replace(/\D/g, '').slice(0, 14);
         const entry = { kind, items, restore: Boolean(archive), running: await isRunning(), kept: `vorher-${kind}-${stamp.slice(0, 8)}-${stamp.slice(8)}.tmp` };
         journal.set(entry);

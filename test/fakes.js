@@ -1,5 +1,5 @@
 // Nachgebauter Minecraft-Server (Ping + RCON) und Docker-API für Tests und "npm run demo".
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -31,6 +31,8 @@ export async function startFakes({ password, radius }) {
   const save = () => { for (const [file, names] of Object.entries(lists)) writeFileSync(join(dataDir, `${file}.json`), JSON.stringify([...names].map((name) => ({ uuid: PLAYER_IDS[name] ?? 'x', name })))); };
   save();
   writeFileSync(join(dataDir, 'server.properties'), '#Minecraft server properties\nallow-flight=false\ngamemode=survival\nlevel-name=world\nlevel-seed=\nmax-players=10\nmotd=\\u00A7aHomelab Vanilla\nplayer-idle-timeout=0\nsimulation-distance=10\nspawn-protection=16\nview-distance=10\n');
+  appendFileSync(join(dataDir, 'server.properties'), `management-server-secret=streng-geheim\nrcon.password=${password}\n`);
+  writeFileSync(join(dataDir, '.rcon-cli.env'), `password=${password}\n`);
   // Wie der Backup-Container: alles außer *.tmp
   const pack = () => gzipSync(tar(readdirSync(dataDir, { recursive: true, withFileTypes: true }).flatMap((entry) => {
     const path = join(entry.parentPath, entry.name), name = `./${path.slice(dataDir.length + 1).replaceAll('\\', '/')}`;
