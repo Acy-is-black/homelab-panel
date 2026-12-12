@@ -45,7 +45,7 @@ jobs:
           check POST '/containers/geheim/stop?t=0' 204
           check POST /containers/geheim/kill 403
           check POST /containers/create 403
-          check DELETE /containers/geheim 403
+          check DELETE /containers/geheim 405
           check GET /images/json 403
           check POST /containers/minecraft/exec 403
           check GET /containers/minecraft/../geheim/json 403
