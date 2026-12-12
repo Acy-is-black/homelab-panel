@@ -235,6 +235,33 @@ await post('minecraft/action', { name: 'restart' });
 await until('Einstellung gilt', (s) => !s.busy && s.state === 'online' && s.game.max === 7 && s.game.motd === 'Testserver');
 assert.deepEqual([(await setting('view-distance')).value, (await setting('allow-flight')).value, (await setting('gamemode')).value], [8, true, 'adventure']);
 
+// Dateien: Das Passwort kommt nie im Klartext an und bleibt beim Speichern erhalten.
+const secret = 'nur-fuer-diesen-test';
+const send = async (path, text, time) => (await fetch(`${base}minecraft/file?path=${encodeURIComponent(path)}${time === undefined ? '' : `&time=${time}`}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', cookie }, body: text })).status;
+const folder = await post('minecraft/files', { path: '' });
+console.log('Versteckte Dateien', folder.entries.map(({ name }) => name).filter((name) => name.startsWith('.')));
+for (const { name } of folder.entries.filter((entry) => !entry.folder && entry.size < 2 ** 20)) {
+  const { text } = await post('minecraft/files', { path: name });
+  const loaded = await (await fetch(`${base}minecraft/file?path=${encodeURIComponent(name)}`, { headers: { cookie } })).text();
+  assert.ok(!text?.includes(secret) && !loaded.includes(secret), `Passwort in ${name}`);
+}
+const props = await post('minecraft/files', { path: 'server.properties' });
+assert.equal(props.editable, true);
+assert.equal(await send('server.properties', props.text.replace(/^max-players=.*$/m, 'max-players=8'), props.time), 200);
+assert.match(inContainer('cat /data/server.properties'), new RegExp(`^rcon.password=${secret}$`, 'm'));
+assert.match(inContainer('cat /data/server.properties.vorher'), /^max-players=7$/m);
+await post('minecraft/remove', { path: 'server.properties.vorher' });
+assert.equal(await send('notiz.txt', 'Grüße'), 200);
+assert.equal(inContainer('cat /data/notiz.txt'), 'Grüße');
+await post('minecraft/remove', { path: 'notiz.txt' });
+assert.equal(await send('world/level.dat', 'kaputt'), 409);
+await post('minecraft/remove', { path: folder.entries.find(({ name }) => name.endsWith('.jar')).name }, 409);
+inContainer('ln -s /etc /data/etc');
+await post('minecraft/files', { path: 'etc/passwd' }, 404);
+inContainer('rm /data/etc');
+await post('minecraft/action', { name: 'restart' });
+await until('Geänderte Datei gilt', (s) => !s.busy && s.state === 'online' && !s.problems.length && s.game.max === 8);
+
 // Resets und Zurückspielen. Ein Block zeigt, welche Welt gerade da ist. Obsidian zerstört der Drache nicht, und bei 0 0 entsteht sein Portal.
 const say = async (command) => (await post('minecraft/command', { command })).answer;
 const there = async (dimension) => /passed/.test(await say(`execute in minecraft:${dimension} if block 12 100 12 minecraft:obsidian`));

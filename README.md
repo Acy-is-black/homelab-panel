@@ -1,13 +1,13 @@
 # Homelab-Panel
 
-Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler verwalten und steuern, Inventar ansehen, Karte mit Orten, Bestenliste, Events, Welt und alle Spielregeln einstellen, Chat, Live-Konsole, ältere Logs, Starten/Stoppen/Neustarten mit Countdown, täglicher Neustart, Server-Einstellungen, Backups machen und zurückspielen, Welt oder Spieler zurücksetzen.
+Web-Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler verwalten und steuern, Inventar ansehen, Karte mit Orten, Bestenliste, Events, Welt und alle Spielregeln einstellen, Chat, Live-Konsole, Logs durchsuchen, Dateien verwalten, Starten/Stoppen/Neustarten mit Countdown, täglicher Neustart, Server-Einstellungen, Backups machen und zurückspielen, Welt oder Spieler zurücksetzen.
 
 ## Einrichten
 
 ### 1. Vorher prüfen (Portainer)
 - **Networks**: Gibt es `minecraft_default`? Heißt es anders, trage den Namen unten in `compose.yaml` ein.
 - **Containers**: Der Minecraft-Container heißt `minecraft` und nutzt `tty: true`. Port 8090 ist noch frei.
-- **Ordner**: Welt und Backups liegen unter `/opt/stacks/minecraft/data` und `/opt/stacks/minecraft/backups`. In den Ordner `data` schreibt das Panel nur bei Resets, beim Zurückspielen und bei Server-Einstellungen, `backups` darf es nur lesen. Dafür müssen im Minecraft-Stack `UID` und `GID` auf `1000` stehen (das ist auch der Standard).
+- **Ordner**: Welt und Backups liegen unter `/opt/stacks/minecraft/data` und `/opt/stacks/minecraft/backups`. In den Ordner `data` schreibt das Panel bei Resets, beim Zurückspielen, bei Server-Einstellungen und im Reiter „Dateien“, `backups` darf es nur lesen. Dafür müssen im Minecraft-Stack `UID` und `GID` auf `1000` stehen (das ist auch der Standard).
 - **Backup-Container**: Er heißt `minecraft-backup`. Im Minecraft-Stack steht bei ihm `INITIAL_DELAY: "10s"`, sonst startet „Backup jetzt“ erst nach der dort eingetragenen Zeit.
 
 > ⚠️ Mit `VERSION: "LATEST"` kann jeder Neustart Minecraft aktualisieren. Eine aktualisierte Welt lässt sich nur per Backup zurücksetzen. Trage im Minecraft-Stack besser die Version ein, die gerade läuft.
@@ -58,6 +58,9 @@ Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 - **Nur Backups mit der Endung `.tar.gz`** lassen sich zurückspielen, und nur wenn der Weltordner `world` heißt.
 - **Einstellungen** gelten nach dem nächsten Neustart. Was im Minecraft-Stack steht (zum Beispiel `MOTD` oder `MAX_PLAYERS`), überschreibt Minecraft bei jedem Start. Das Panel zeigt diese Felder gesperrt an. Mit `OVERRIDE_SERVER_PROPERTIES: "false"` im Minecraft-Stack sind alle Felder frei. Dann wirken aber auch spätere Änderungen an `MOTD`, `RCON_PASSWORD` und ähnlichen Zeilen im Stack nicht mehr auf Minecraft.
 
+- **Dateien**: ansehen, bearbeiten, hochladen (bis 100 MB), herunterladen, umbenennen, löschen und Ordner anlegen. Textdateien bis 1 MB lassen sich im Panel öffnen. Vor dem Überschreiben bleibt die letzte Fassung daneben liegen (Endung `.vorher`). Gelöschtes kommt nur aus einem Backup zurück, Ordner müssen dafür leer sein.
+- **Geschützte Dateien**: Die Welt, Programmdateien (`.jar`) und die Sicherungen des Panels lassen sich ansehen und herunterladen, aber nicht ändern. Passwörter sind überall verdeckt, auch beim Herunterladen, und bleiben beim Speichern von `server.properties` erhalten.
+
 ## Passwort vergessen
 Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
 1. **Stacks → panel → Stop this stack**, danach unter **Containers** den Container `panel` entfernen
@@ -67,7 +70,7 @@ Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
 ## Sicherheit
 - Der Socket-Proxy erlaubt nur Status, Logs und Start/Stopp/Neustart des Containers `minecraft` und den Neustart von `minecraft-backup`. Das wird bei jedem Build geprüft.
 - Das Passwort liegt nur als scrypt-Hash im Volume. Nach 5 Fehlversuchen ist die Anmeldung eine Minute gesperrt.
-- Das Panel darf in den Ordner `data` schreiben, sonst nirgends auf dem Host. Einen Dateimanager oder Uploads gibt es nicht. Beim Auspacken landet nur der Ordner `world`, Archive mit Pfaden nach außen oder Verknüpfungen in der Welt lehnt es ab.
+- Das Panel darf in den Ordner `data` schreiben, sonst nirgends auf dem Host. Der Reiter „Dateien“ kommt aus diesem Ordner nicht heraus und folgt keinen Verknüpfungen. Wer das Panel-Passwort kennt, kann dort aber Dateien ändern, löschen und hochladen. Beim Auspacken landet nur der Ordner `world`, Archive mit Pfaden nach außen oder Verknüpfungen in der Welt lehnt es ab.
 - RCON bleibt im Docker-Netz. Wer sich anmelden kann, kann in der Konsole alles, was ein Operator kann.
 
 ## Entwickeln
