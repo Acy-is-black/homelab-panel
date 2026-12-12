@@ -1,6 +1,6 @@
 # Portainer: Stacks → Add stack → Name "panel" → Web editor
 # Unten bei "Environment variables": RCON_PASSWORD = Wert aus Vaultwarden ("Minecraft RCON")
-# Für Werbeblocker und Adressen dort auch die Werte ADGUARD_… und NPM_…, siehe README. Ohne sie bleiben diese Zimmer aus.
+# Für Werbeblocker und Adressen dort auch die Werte ADGUARD_… und NPM_…, siehe README. Ohne sie bleibt beides leer.
 services:
   panel:
     image: ghcr.io/acy-is-black/homelab-panel:latest

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
+import { mergeApps } from '../public/apps.js';
 import { createHome, parseDomain } from '../src/modules/home.js';
 import { startHomeFakes } from './home-fakes.js';
 
@@ -13,7 +14,7 @@ const start = async (change = {}) => {
 test('Status: alle Zimmer, ohne Geheimnisse aus Docker', async () => {
   const { home } = await start();
   const s = await home['GET status']();
-  assert.deepEqual(s.programs.find((p) => p.name === 'immich'), { name: 'immich', image: 'ghcr.io/immich-app/immich-server', running: true, sick: false, can: ['restart', 'stop'] });
+  assert.deepEqual(s.programs.find((p) => p.name === 'immich'), { name: 'immich', image: 'ghcr.io/immich-app/immich-server', running: true, sick: false, can: ['restart', 'stop'], ports: [2283] });
   assert.ok(!JSON.stringify(s).includes('streng-geheim'));
   assert.equal(s.ads.on, true);
   assert.deepEqual(s.ads.sites, [{ domain: 'spiel.example', allowed: true }]);
@@ -99,6 +100,18 @@ test('Nicht verbunden oder nicht erreichbar: der Rest geht weiter', async () => 
   assert.match(s.addresses.error, /nicht erreichbar/);
   assert.ok(Array.isArray(s.programs));
   await assert.rejects(home['POST protection']({ on: false }), { status: 409 });
+});
+
+test('Übersicht: Programm und Adresse gehören zusammen', () => {
+  const program = (name, image, ports, more) => ({ name, image, ports, running: true, sick: false, can: ['restart'], ...more });
+  const address = (id, domain, target) => ({ id, domains: [domain], target, on: true });
+  const { apps, hidden } = mergeApps([
+    program('fotos', 'x/immich-server', [2283]), program('vault', 'vaultwarden/server', [8222], { running: false }), program('panel', 'x/homelab-panel', [8090], { can: [] }), program('intern', 'x/y', []),
+  ], [
+    address(1, 'panel.home.arpa', '10.0.0.2:8090'), address(2, 'bilder.home.arpa', '10.0.0.2:2283'), address(3, 'drucker.home.arpa', '10.0.0.9:8222'), address(4, 'y.home.arpa', 'intern:80'),
+  ], 'panel.home.arpa');
+  assert.deepEqual(apps.map((a) => [a.name, a.addresses.map((x) => x.id)]), [['Vaultwarden', []], ['Drucker', [3]], ['Immich', [2]], ['Intern', [4]]]);
+  assert.deepEqual(hidden, ['Dieses Panel']);
 });
 
 test('Startseite hält die eigene Sicherheitsregel ein (kein Skript oder Stil im HTML)', () => {

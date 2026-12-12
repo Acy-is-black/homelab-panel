@@ -9,6 +9,7 @@ import { createMinecraft } from './modules/minecraft.js';
 const asset = (file, type) => ({ type, body: readFileSync(new URL(`../public/${file}`, import.meta.url)) });
 const assets = {
   '/': asset('home.html', 'text/html; charset=utf-8'),
+  '/apps.js': asset('apps.js', 'text/javascript; charset=utf-8'),
   '/home.js': asset('home.js', 'text/javascript; charset=utf-8'),
   '/home.css': asset('home.css', 'text/css; charset=utf-8'),
   '/minecraft': asset('index.html', 'text/html; charset=utf-8'),

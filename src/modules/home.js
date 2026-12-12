@@ -7,7 +7,7 @@ const PAUSE_MS = 10 * 60_000;
 // AdGuard sperrt nach mehreren falschen Anmeldungen. Deshalb nach einer Ablehnung so lange gar nicht mehr fragen.
 const DENIED_MS = 10 * 60_000;
 const ACTIONS = ['start', 'stop', 'restart'];
-// Diese Programme bedient das Minecraft-Zimmer, das auf laufende Backups und Resets achtet.
+// Diese Programme bedient das Minecraft-Panel, das auf laufende Backups und Resets achtet.
 const MINECRAFT = ['minecraft', 'minecraft-backup'];
 const SELF = ['panel', 'panel-socket-proxy'];
 // Ohne diese kommt man nicht mehr ins Panel oder kann nichts mehr reparieren: nur neu starten.
@@ -83,12 +83,12 @@ export function createHome({ dockerUrl, dataDir, adguard, npm }) {
     const res = await fetch(new URL('/containers/json?all=1', dockerUrl), { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (!res?.ok) throw new UserError(502, 'Docker ist nicht erreichbar. Läuft der Container „panel-socket-proxy“?');
     // Nur das Nötigste weitergeben: Labels und Startbefehle können Geheimnisse enthalten.
-    return (await res.json()).map(({ Names, Image, State, Status }) => {
+    return (await res.json()).map(({ Names, Image, State, Status, Ports }) => {
       const name = Names[0].slice(1);
       const can = MINECRAFT.includes(name) || SELF.includes(name) ? []
         : State !== 'running' ? ['start']
         : NEEDED.test(Image) ? ['restart'] : ['restart', 'stop'];
-      return { name, image: Image, running: State === 'running', sick: State === 'restarting' || /unhealthy/.test(Status), can };
+      return { name, image: Image, running: State === 'running', sick: State === 'restarting' || /unhealthy/.test(Status), can, ports: [...new Set((Ports ?? []).flatMap((p) => p.PublicPort ?? []))] };
     }).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   }
 

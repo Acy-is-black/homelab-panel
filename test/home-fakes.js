@@ -14,7 +14,8 @@ export async function startHomeFakes() {
     npm: 'jc21/nginx-proxy-manager:latest', panel: 'ghcr.io/acy-is-black/homelab-panel', 'panel-socket-proxy': 'wollomatic/socket-proxy:1.14.0',
     portainer: 'portainer/portainer-ce', vaultwarden: 'vaultwarden/server:latest',
   };
-  const containers = Object.fromEntries(Object.entries(images).map(([name, Image]) => [name, { Names: [`/${name}`], Image, State: 'running', Status: 'Up 3 hours', Labels: { key: 'streng-geheim' }, Command: 'run --token streng-geheim' }]));
+  const ports = { immich: 2283, panel: 8090, portainer: 9000, vaultwarden: 8222 };
+  const containers = Object.fromEntries(Object.entries(images).map(([name, Image]) => [name, { Names: [`/${name}`], Image, State: 'running', Status: 'Up 3 hours', Labels: { key: 'streng-geheim' }, Command: 'run --token streng-geheim', Ports: ports[name] ? [{ PrivatePort: 80, PublicPort: ports[name], IP: '0.0.0.0' }, { PrivatePort: 80, PublicPort: ports[name], IP: '::' }] : [{ PrivatePort: 80 }] }]));
 
   const dockerUrl = await listen(async (req, res) => {
     if (req.url === '/containers/json?all=1') return res.end(JSON.stringify(Object.values(containers)));

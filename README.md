@@ -1,6 +1,6 @@
 # Homelab-Panel
 
-Eine Oberfläche für das ganze Homelab. Die Startseite ist ein Haus, jedes Zimmer ein Dienst: Minecraft, Werbeblocker (AdGuard Home), Mini-PC, Programme (Docker), Adressen (Nginx Proxy Manager) und Vaultwarden. Licht an heißt: läuft.
+Eine Oberfläche für das ganze Homelab. Die Startseite zeigt Minecraft, Werbeblocker (AdGuard Home), Mini-PC und alle Programme (Docker) mit ihren Adressen (Nginx Proxy Manager) auf einen Blick, die Tasten stehen direkt daneben. Ein Tipp auf ein Programm öffnet es, „⋯“ startet, stoppt oder schaltet die Adresse.
 
 Unter `/minecraft` liegt die Oberfläche für einen Minecraft-Server in Docker (`itzg/minecraft-server`): Status, Spieler verwalten und steuern, Inventar ansehen, Karte mit Orten, Bestenliste, Events, Welt und alle Spielregeln einstellen, Chat, Live-Konsole, Logs durchsuchen, Dateien verwalten, Starten/Stoppen/Neustarten mit Countdown, täglicher Neustart, Server-Einstellungen, Backups machen und zurückspielen, Welt oder Spieler zurücksetzen.
 
@@ -18,7 +18,7 @@ Unter `/minecraft` liegt die Oberfläche für einen Minecraft-Server in Docker (
 1. **Stacks → Add stack**, Name: `panel`
 2. **Web editor**: Inhalt von [compose.yaml](compose.yaml) einfügen
 3. **Environment variables → Add an environment variable**: `RCON_PASSWORD`, Wert aus Vaultwarden („Minecraft RCON“)
-4. Für Werbeblocker und Adressen die Werte aus der Tabelle unten eintragen. Ohne sie steht in diesen Zimmern „Noch nicht verbunden“, der Rest geht trotzdem.
+4. Für Werbeblocker und Adressen die Werte aus der Tabelle unten eintragen. Ohne sie steht dort „Nicht verbunden“, der Rest geht trotzdem.
 5. **Deploy the stack**
 
 | Variable | Wert |
@@ -58,8 +58,8 @@ Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 
 ## Gut zu wissen
 - **Werbeblocker**: Die Pause dauert 10 Minuten und endet von selbst. „Sperren“ und „Freigeben“ ändern die eigenen Filterregeln in AdGuard Home, andere Regeln dort bleiben.
-- **Programme**: AdGuard Home, Nginx Proxy Manager und Portainer lassen sich nur neu starten, nicht stoppen, sonst käme man nicht mehr ins Panel. Minecraft und sein Backup bedienst du im Zimmer „Minecraft“.
-- **Adressen**: Eine neue Adresse übernimmt Zertifikat und Zugriffsliste einer vorhandenen mit derselben Endung. Löschen geht nur im Nginx Proxy Manager.
+- **Programme**: AdGuard Home, Nginx Proxy Manager und Portainer lassen sich nur neu starten, nicht stoppen, sonst käme man nicht mehr ins Panel. Minecraft und sein Backup bedienst du im Feld „Minecraft“.
+- **Adressen**: Das Panel ordnet sie den Programmen über Port oder Containername zu. Eine neue Adresse übernimmt Zertifikat und Zugriffsliste einer vorhandenen mit derselben Endung. Löschen geht nur im Nginx Proxy Manager.
 - **Passwörter**: Das Panel zeigt nur, ob Vaultwarden läuft. An den Inhalt kommt es nicht heran.
 - **Mini-PC**: Die Festplatte ist die des Docker-Hosts (bei Proxmox die Bootdisk des Containers).
 - **Backup jetzt** startet den Container `minecraft-backup` neu, der dann sofort sichert. Der Abstand bis zum nächsten automatischen Backup beginnt damit von vorn.
