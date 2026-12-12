@@ -370,7 +370,7 @@ test('Backup herunterladen: nur aus der Liste, nur angemeldet, vollständig', as
   const res = await load('world-alt.tar.gz');
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-disposition'), /^attachment; filename\*=UTF-8''world-alt\.tar\.gz$/);
-  assert.equal((await res.arrayBuffer()).byteLength, 3e6);
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()), readFileSync(join(fakes.config.backupDir, 'world-alt.tar.gz')));
   assert.equal((await load('world-alt.tar.gz', {})).status, 401);
   for (const file of ['../data/ops.json', '..\\data\\ops.json', '.mc-backup-lock', '/etc/passwd', '']) assert.equal((await load(file)).status, 404, file);
   assert.equal((await load('world-jetzt.tar.gz')).status, 409, 'noch nicht fertig geschrieben');

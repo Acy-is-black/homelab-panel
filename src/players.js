@@ -64,6 +64,15 @@ export function createPlayers({ dataDir }) {
   }
 
   return {
+    names,
+
+    // Namen aller Spieler, von denen es in der Welt gespeicherte Daten gibt
+    async saves() {
+      const known = await names();
+      const files = await readdir(join(dataDir, 'world', 'players', 'data')).catch(() => []);
+      return files.filter((file) => file.endsWith('.dat')).map((file) => known.get(file.slice(0, -4))).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    },
+
     async stats() {
       const dir = join(dataDir, 'world', 'players', 'stats');
       const known = await names();

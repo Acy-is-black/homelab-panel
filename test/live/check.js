@@ -1,5 +1,6 @@
 // Prüft ein laufendes Panel gegen ein echtes Minecraft: node test/live/check.js <Einmal-Code>
 import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
 import { chatEvent } from '../../public/chat.js';
 import { ITEM_IDS } from '../../public/items.js';
 import { EFFECTS, EFFECT_DURATIONS, GAMEMODES, RULES, TIMES, WEATHER } from '../../src/modules/catalog.js';
@@ -221,5 +222,100 @@ await post('minecraft/action', { name: 'stop' });
 await until('gestoppt', (s) => !s.busy && s.state === 'offline');
 await post('minecraft/action', { name: 'start' });
 await until('gestartet', (s) => !s.busy && s.state === 'online');
+
+// Server-Einstellungen: gelten nach einem Neustart, außer der Stack legt sie fest
+const inContainer = (command) => execSync(`docker exec minecraft ${command}`, { encoding: 'utf8' });
+const setting = async (id) => (await get('minecraft/settings')).find((entry) => entry.id === id);
+console.log('Einstellungen', JSON.stringify(await get('minecraft/settings')));
+assert.ok((await get('minecraft/settings')).every(({ value, id }) => value !== null || assert.fail(`${id} fehlt in server.properties`)));
+assert.equal((await setting('motd')).fixed, 'MOTD');
+await post('minecraft/settings', { values: { motd: 'anders' } }, 409);
+await post('minecraft/settings', { values: { 'max-players': 7, 'view-distance': 8, 'spawn-protection': 0, 'player-idle-timeout': 30, 'allow-flight': true, gamemode: 'adventure' } });
+await post('minecraft/action', { name: 'restart' });
+await until('Einstellung gilt', (s) => !s.busy && s.state === 'online' && s.game.max === 7 && s.game.motd === 'Testserver');
+assert.deepEqual([(await setting('view-distance')).value, (await setting('allow-flight')).value, (await setting('gamemode')).value], [8, true, 'adventure']);
+
+// Resets und Zurückspielen. Ein Block aus Gold zeigt, welche Welt gerade da ist.
+const say = async (command) => (await post('minecraft/command', { command })).answer;
+const there = async (dimension) => /passed/.test(await say(`execute in minecraft:${dimension} if block 0 100 0 minecraft:gold_block`));
+const mark = async (dimension) => {
+  await say(`execute in minecraft:${dimension} run forceload add 0 0`);
+  await new Promise((r) => setTimeout(r, 5000));
+  assert.match(await say(`execute in minecraft:${dimension} run setblock 0 100 0 minecraft:gold_block`), /Changed/);
+};
+const reload = async (dimension) => { await say(`execute in minecraft:${dimension} run forceload add 0 0`); await new Promise((r) => setTimeout(r, 5000)); };
+const reset = async (kind, confirm, options = {}) => {
+  await post('minecraft/reset', { kind, confirm, ...options });
+  const steps = new Set();
+  const begin = Date.now();
+  const s = await until(`${kind} fertig`, (next) => { if (next.job) steps.add(next.job.step); return !next.busy && (next.state === 'online' || next.state === 'offline'); });
+  console.log(kind, [...steps], Math.round((Date.now() - begin) / 1000), 's');
+  assert.deepEqual(s.problems.filter((text) => !/Spielerliste/.test(text)), []);
+};
+await say('whitelist off');
+for (const dimension of ['overworld', 'the_nether', 'the_end']) await mark(dimension);
+const dragon = async () => Number((await say('execute in minecraft:the_end if entity @e[type=minecraft:ender_dragon]')).match(/count: (\d+)/)?.[1] ?? 0);
+const hero = await join('jeb_');
+await until('jeb_ ist da', (s) => s.players.includes('jeb_'));
+await say('gamemode spectator jeb_');
+await say('execute in minecraft:the_end run tp jeb_ 10 110 10');
+for (let i = 0; i < 30 && !await dragon(); i++) await new Promise((r) => setTimeout(r, 1000));
+assert.equal(await dragon(), 1, 'Drache ist da');
+await say('execute in minecraft:the_end run kill @e[type=minecraft:ender_dragon]');
+for (let i = 0; i < 40 && await dragon(); i++) await new Promise((r) => setTimeout(r, 1000));
+assert.equal(await dragon(), 0, 'Drache ist besiegt');
+await say('execute in minecraft:overworld run tp jeb_ 0 110 0');
+await new Promise((r) => setTimeout(r, 2000));
+hero.leave();
+await say('save-all flush');
+console.log(inContainer('find /data/world -type f -not -name "*.mca"'));
+console.log('Drachenkampf steht in:', inContainer("sh -c 'for f in $(find /data/world -name \"*.dat\"); do (zcat $f 2>/dev/null || cat $f) | tr -d \"\\000\" | grep -qai dragon && echo $f; done; true'"));
+
+await reset('nether', 'Nether');
+for (const dimension of ['overworld', 'the_nether', 'the_end']) await reload(dimension);
+assert.deepEqual([await there('overworld'), await there('the_nether'), await there('the_end')], [true, false, true]);
+await reset('end', 'Ende');
+await reload('the_end');
+assert.deepEqual([await there('overworld'), await there('the_end')], [true, false]);
+const again2 = await join('jeb_');
+await until('jeb_ ist wieder da', (s) => s.players.includes('jeb_'));
+await say('execute in minecraft:the_end run tp jeb_ 10 110 10');
+for (let i = 0; i < 30 && !await dragon(); i++) await new Promise((r) => setTimeout(r, 1000));
+assert.equal(await dragon(), 1, 'Nach dem Reset gibt es wieder einen Drachen');
+again2.leave();
+await new Promise((r) => setTimeout(r, 2000));
+
+assert.ok((await get('minecraft/saves')).includes('jeb_'));
+await reset('player', 'jeb_', { player: 'jeb_' });
+assert.ok(!(await get('minecraft/saves')).includes('jeb_'));
+assert.ok(!(await get('minecraft/stats')).some((entry) => entry.name === 'jeb_'));
+
+await reset('world', 'Neue Welt');
+await reload('overworld');
+assert.equal(await there('overworld'), false);
+// Das Backup direkt vor "Neue Welt" ist das neueste, darin steht der Goldblock noch.
+const [beforeReset] = (await status()).backups.files;
+await post('minecraft/action', { name: 'stop' });
+await until('gestoppt', (s) => !s.busy && s.state === 'offline');
+await reset('restore', 'Zurückspielen', { file: beforeReset.name });
+assert.equal((await status()).state, 'offline', 'bleibt gestoppt');
+const [saved] = (await status()).backups.files;
+assert.notEqual(saved.name, beforeReset.name, 'auch gestoppt wird vorher gesichert');
+await post('minecraft/action', { name: 'start' });
+await until('gestartet', (s) => !s.busy && s.state === 'online' && !s.problems.length);
+await reload('overworld');
+assert.equal(await there('overworld'), true, 'die alte Welt ist zurück');
+await until('kein Backup läuft', (s) => !s.backups.running);
+await reset('restore', 'Zurückspielen', { file: saved.name });
+await reload('overworld');
+assert.equal(await there('overworld'), false, 'und wieder die neue');
+
+const kept = await get('minecraft/old');
+console.log('Alte Welten', JSON.stringify(kept));
+assert.deepEqual(kept.map((entry) => entry.kind), ['restore', 'restore', 'world', 'player', 'end', 'nether']);
+const inBackups = execSync(`tar -tzf /opt/stacks/minecraft/backups/${(await status()).backups.files[0].name}`, { encoding: 'utf8', maxBuffer: 2 ** 28 });
+assert.ok(inBackups.includes('./world/level.dat') && !inBackups.includes('vorher-'), 'alte Welten landen nicht im Backup');
+for (const { name } of kept) await post('minecraft/old', { name, confirm: 'Löschen' });
+assert.doesNotMatch(inContainer('ls -a /data'), /vorher-|panel-|\.paused/);
 
 process.exit(0);

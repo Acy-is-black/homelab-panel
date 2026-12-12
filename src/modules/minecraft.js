@@ -15,7 +15,9 @@ import { ping } from '../ping.js';
 import { createPlayers, parsePlayer } from '../players.js';
 import { createRcon } from '../rcon.js';
 import { createRestarter } from '../restart.js';
+import { createSettings } from '../settings.js';
 import { createStore } from '../store.js';
+import { createWorlds } from '../worlds.js';
 import { DIFFICULTIES, EFFECTS, EFFECT_DURATIONS, GAMEMODES, MAX_COUNT, RULES, RULE_GROUPS, TIMES, WEATHER } from './catalog.js';
 
 const ACTIONS = ['start', 'stop', 'restart'];
@@ -65,7 +67,7 @@ function playerName(name) {
   return name;
 }
 
-export function createMinecraft({ host, gamePort, rconPort, rconPassword, container, backupContainer, dockerUrl, dataDir, backupDir, stateDir }) {
+export function createMinecraft({ host, gamePort, rconPort, rconPassword, container, backupContainer, dockerUrl, dataDir, backupDir, stateDir, writingMs = WRITING_MS, worldOptions }) {
   const docker = createDocker(dockerUrl, container);
   const backupDocker = createDocker(dockerUrl, backupContainer);
   const rcon = createRcon({ host, port: rconPort, password: rconPassword });
@@ -82,9 +84,49 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
   let busy = null;
   let lastError = null;
   let backupRequested = null;
+  const settings = createSettings({
+    dataDir,
+    env: async () => Object.fromEntries((await docker.inspect()).Config.Env.map((entry) => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)])),
+  });
+  const worlds = createWorlds({
+    dataDir,
+    backupDir,
+    stateDir,
+    docker,
+    async backup() {
+      const since = Date.now();
+      startBackup();
+      let found;
+      do {
+        await new Promise((resolve) => setTimeout(resolve, writingMs / 10));
+        found = await backups();
+      } while (found.running);
+      if (!(found.files[0]?.time >= since)) throw new UserError(502, 'Das Backup vorher hat nicht geklappt. Schau in Portainer in die Logs von „minecraft-backup“.');
+      return join(backupDir, found.files[0].name);
+    },
+    lastBackup: async () => (await backups()).files[0]?.size ?? 0,
+    async isReady() {
+      await ping({ host, port: gamePort });
+      return (await rcon('list')).startsWith('There are');
+    },
+    async leave() {
+      if (events.state()) await events.cancel().catch((err) => console.error(err));
+      await announce('Der Server geht kurz aus, die Welt wird geändert.', true).catch((err) => console.error(err));
+    },
+    async changed(kind) {
+      events.forget();
+      newWeather = null;
+      await map.clear();
+      // In einer neuen Welt zeigen die alten Orte ins Nichts.
+      if (kind === 'world') places.set([]);
+    },
+    report(text) { lastError = text; },
+    ...worldOptions,
+  });
   const restarter = createRestarter({
     file: join(stateDir, 'restart.json'),
     async obstacle() {
+      if (worlds.job()) return 'backup';
       if (!(await docker.inspect()).State.Running) return 'stopped';
       return (await backups().catch(() => null))?.running ? 'backup' : null;
     },
@@ -115,7 +157,7 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
       backupRequested = null;
       lastError = 'Es ist kein neues Backup aufgetaucht. Schau in Portainer in die Logs von „minecraft-backup“.';
     }
-    return { running: backupRequested !== null || Date.now() - (files[0]?.time ?? 0) < WRITING_MS, files };
+    return { running: backupRequested !== null || Date.now() - (files[0]?.time ?? 0) < writingMs, files };
   }
 
   async function status() {
@@ -140,7 +182,8 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
 
     return {
       state: online ? 'online' : running ? 'starting' : inspect.value ? 'offline' : 'unknown',
-      busy,
+      busy: busy ?? (worlds.job() && 'world'),
+      job: worlds.job(),
       problems,
       startedAt: running ? inspect.value.State.StartedAt : null,
       game: game.value ?? null,
@@ -157,13 +200,17 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
   async function action({ name, delay = 0 }) {
     if (!ACTIONS.includes(name)) throw new UserError(400, 'Unbekannte Aktion.');
     if (delay === 0) return perform(name);
-    if (busy || name === 'start') throw new UserError(409, 'Das geht gerade nicht. Bitte kurz warten.');
+    if (busy || worlds.job() || name === 'start') throw new UserError(409, 'Das geht gerade nicht. Bitte kurz warten.');
     await restarter.start(name, delay);
     return { ok: true };
   }
 
+  function idle() {
+    if (busy || worlds.job()) throw new UserError(409, 'Es läuft schon eine Aktion. Bitte kurz warten.');
+  }
+
   function perform(name) {
-    if (busy) throw new UserError(409, 'Es läuft schon eine Aktion. Bitte kurz warten.');
+    idle();
     restarter.cancel();
     busy = name;
     lastError = null;
@@ -407,20 +454,71 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     return { ok: true };
   }
 
-  async function backup() {
-    const online = await ping({ host, port: gamePort }).catch(() => null);
-    if (!online) throw new UserError(409, 'Für ein Backup muss der Server laufen.');
-    if (restarter.state().countdown) throw new UserError(409, 'Der Server startet oder stoppt gleich. Ein Backup geht danach wieder.');
-    // Ein Neustart mitten im Backup würde eine kaputte Datei hinterlassen.
-    if ((await backups()).running || backupRequested) throw new UserError(409, 'Es läuft schon ein Backup.');
-    backupRequested = Date.now();
+  // Was ein Reset wegnimmt, und was man zur Bestätigung eintippen muss
+  const RESETS = {
+    nether: async () => ({ word: 'Nether', items: ['world/dimensions/minecraft/the_nether'] }),
+    end: async () => ({ word: 'Ende', items: ['world/dimensions/minecraft/the_end'] }),
+    world: async () => ({ word: 'Neue Welt', items: ['world'] }),
+    async player({ player }) {
+      const name = playerName(player), uuid = [...await files.names()].find(([, known]) => known === name)?.[0];
+      if (!/^[0-9a-f-]{36}$/.test(uuid ?? '')) throw new UserError(404, `${name} war noch nie auf dem Server.`);
+      return { word: name, items: ['data/ID.dat', 'data/ID.dat_old', 'stats/ID.json', 'advancements/ID.json'].map((file) => `world/players/${file.replace('ID', uuid)}`) };
+    },
+    async restore({ file }) {
+      if (!(await backups()).files.some((entry) => entry.name === file)) throw new UserError(404, 'Dieses Backup gibt es nicht mehr.');
+      return { word: 'Zurückspielen', items: ['world'], archive: file };
+    },
+  };
+
+  function confirmed(typed, word) {
+    if (typeof typed !== 'string' || typed.trim().toLowerCase() !== word.toLowerCase()) throw new UserError(400, `Tippe zur Bestätigung „${word}“ ein.`);
+  }
+
+  async function reset({ kind, confirm, ...options }) {
+    const { word, items, archive } = await RESETS[pick(Object.keys(RESETS), kind)](options);
+    confirmed(confirm, word);
+    const { 'level-name': folder = 'world' } = await settings.properties().catch(() => ({}));
+    if (folder !== 'world') throw new UserError(409, `Die Welt liegt im Ordner „${folder}“, das Panel kennt nur „world“.`);
+    if (restarter.state().countdown) throw new UserError(409, 'Der Server startet oder stoppt gleich. Warte das ab oder brich es ab.');
+    if ((await backups()).running) throw new UserError(409, 'Es läuft gerade ein Backup. Versuch es gleich noch einmal.');
+    idle();
     lastError = null;
+    await worlds.start({ kind, items, archive });
+    return { ok: true };
+  }
+
+  async function removeOld({ name, confirm }) {
+    confirmed(confirm, 'Löschen');
+    idle();
+    await worlds.remove(name);
+    return worlds.old();
+  }
+
+  async function saveSettings({ values }) {
+    idle();
+    await settings.save(values);
+    return settings.list();
+  }
+
+  function startBackup() {
+    backupRequested = Date.now();
     // Der Backup-Container sichert nach jedem Start. So braucht das Panel kein "exec", also keine fremden Befehle im Container.
     backupDocker.action('restart').catch((err) => {
       console.error(err);
       backupRequested = null;
       lastError = `Das Backup ließ sich nicht starten: ${err.message}`;
     });
+  }
+
+  async function backup() {
+    idle();
+    const online = await ping({ host, port: gamePort }).catch(() => null);
+    if (!online) throw new UserError(409, 'Für ein Backup muss der Server laufen.');
+    if (restarter.state().countdown) throw new UserError(409, 'Der Server startet oder stoppt gleich. Ein Backup geht danach wieder.');
+    // Ein Neustart mitten im Backup würde eine kaputte Datei hinterlassen.
+    if ((await backups()).running || backupRequested) throw new UserError(409, 'Es läuft schon ein Backup.');
+    lastError = null;
+    startBackup();
     return { ok: true };
   }
 
@@ -490,6 +588,12 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     'POST cancel': cancel,
     'POST schedule': schedule,
     'POST backup': backup,
+    'POST reset': reset,
+    'GET old': worlds.old,
+    'POST old': removeOld,
+    'GET saves': files.saves,
+    'GET settings': () => settings.list(),
+    'POST settings': saveSettings,
     'GET catalog': () => ({
       effects: Object.entries(EFFECTS).map(([id, { label }]) => [id, label]),
       rules: Object.entries(RULE_GROUPS).map(([group, rules]) => [group, Object.entries(rules).map(([id, { label, hint, min, max }]) => ({ id, label, hint, min, max }))]),

@@ -1,11 +1,12 @@
 // Nachgebauter Minecraft-Server (Ping + RCON) und Docker-API für Tests und "npm run demo".
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { RULES } from '../src/modules/catalog.js';
-import { PLAYER_IDS, writeWorld } from './world.js';
+import { PLAYER_IDS, tar, writeWorld } from './world.js';
 
 // Aus einer echten Antwort von Minecraft 26.4 gekürzt
 const INVENTORY = '{Brain: {memories: {}}, Health: 17.0f, foodLevel: 18, XpLevel: 23, playerGameType: 0, Dimension: "minecraft:overworld", Pos: [-12.5d, 72.0d, 18.9d], SelectedItemSlot: 1, '
@@ -19,7 +20,7 @@ const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1'
 const varint = (n) => { const out = []; do { out.push((n & 127) | (n > 127 ? 128 : 0)); n >>>= 7; } while (n); return Buffer.from(out); };
 
 export async function startFakes({ password, radius }) {
-  const world = { running: true, commands: [], requests: [], logClients: new Set(), actionDelay: 50, rconConnections: 0, ticks: 11 * 24_000 + 8500, difficulty: 'Easy', rules: { keep_inventory: 'true' }, weather: 'clear', gameTime: 5000, chest: false, positions: { Alex_01: ['overworld', 60.5, 71, -35.2], Steve: ['overworld', -12.5, 72, 18.9] }, deaths: { Steve: '{pos: [I; 12, 64, -30], dimension: "minecraft:the_nether"}' } };
+  const world = { running: true, env: ['RCON_PASSWORD=geheim', 'MAX_PLAYERS=10'], backupPaused: null, breaksOnStart: false, ignoresStop: false, commands: [], requests: [], logClients: new Set(), actionDelay: 50, rconConnections: 0, ticks: 11 * 24_000 + 8500, difficulty: 'Easy', rules: { keep_inventory: 'true' }, weather: 'clear', gameTime: 5000, chest: false, positions: { Alex_01: ['overworld', 60.5, 71, -35.2], Steve: ['overworld', -12.5, 72, 18.9] }, deaths: { Steve: '{pos: [I; 12, 64, -30], dimension: "minecraft:the_nether"}' } };
 
   const root = mkdtempSync(join(tmpdir(), 'panel-welt-'));
   const dataDir = join(root, 'data'), backupDir = join(root, 'backups');
@@ -29,8 +30,14 @@ export async function startFakes({ password, radius }) {
   const lists = { whitelist: new Set(['Alex_01', 'Steve']), ops: new Set(['Steve']), 'banned-players': new Set() };
   const save = () => { for (const [file, names] of Object.entries(lists)) writeFileSync(join(dataDir, `${file}.json`), JSON.stringify([...names].map((name) => ({ uuid: PLAYER_IDS[name] ?? 'x', name })))); };
   save();
-  const addBackup = (name, time) => {
-    writeFileSync(join(backupDir, name), 'x'.repeat(3e6));
+  writeFileSync(join(dataDir, 'server.properties'), '#Minecraft server properties\nallow-flight=false\ngamemode=survival\nlevel-name=world\nlevel-seed=\nmax-players=10\nmotd=\\u00A7aHomelab Vanilla\nplayer-idle-timeout=0\nsimulation-distance=10\nspawn-protection=16\nview-distance=10\n');
+  // Wie der Backup-Container: alles außer *.tmp
+  const pack = () => gzipSync(tar(readdirSync(dataDir, { recursive: true, withFileTypes: true }).flatMap((entry) => {
+    const path = join(entry.parentPath, entry.name), name = `./${path.slice(dataDir.length + 1).replaceAll('\\', '/')}`;
+    return name.includes('.tmp') ? [] : [entry.isDirectory() ? [`${name}/`, null] : [name, readFileSync(path)]];
+  })), { level: 1 });
+  const addBackup = (name, time, content = pack()) => {
+    writeFileSync(join(backupDir, name), content);
     utimesSync(join(backupDir, name), time, time);
   };
   addBackup('world-alt.tar.gz', new Date(Date.now() - 864e5));
@@ -114,7 +121,7 @@ export async function startFakes({ password, radius }) {
   const docker = createServer((req, res) => {
     world.requests.push(`${req.method} ${req.url}`);
     const path = req.url.replace('/containers/minecraft/', '');
-    if (path === 'json') return res.end(JSON.stringify({ State: { Running: world.running, StartedAt: new Date(Date.now() - 5e6) } }));
+    if (path === 'json') return res.end(JSON.stringify({ Config: { Env: world.env }, State: { Running: world.running, StartedAt: new Date(Date.now() - 5e6) } }));
     if (path.startsWith('stats')) {
       return res.end(JSON.stringify({
         cpu_stats: { cpu_usage: { total_usage: 300 }, system_cpu_usage: 2000 },
@@ -129,9 +136,14 @@ export async function startFakes({ password, radius }) {
       return;
     }
     if (req.method === 'POST' && ['start', 'stop', 'restart'].includes(path)) {
-      return setTimeout(() => { world.running = path !== 'stop'; res.writeHead(204).end(); }, world.actionDelay);
+      return setTimeout(() => {
+        if (path === 'stop' ? !world.ignoresStop : !world.breaksOnStart) world.running = path !== 'stop';
+        if (world.running && !existsSync(join(dataDir, 'world', 'level.dat'))) writeWorld(dataDir, 2);
+        res.writeHead(204).end();
+      }, world.actionDelay);
     }
     if (req.url === '/containers/minecraft-backup/restart') {
+      world.backupPaused = existsSync(join(dataDir, '.paused'));
       setTimeout(() => addBackup('world-jetzt.tar.gz', new Date()), world.actionDelay);
       return res.writeHead(204).end();
     }

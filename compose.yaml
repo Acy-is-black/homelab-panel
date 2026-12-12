@@ -13,8 +13,8 @@ services:
       RCON_PASSWORD: "${RCON_PASSWORD}"
     volumes:
       - panel-data:/data
-      - /opt/stacks/minecraft/data:/minecraft/data:ro
-      - /opt/stacks/minecraft/backups:/minecraft/backups:ro
+      - /opt/stacks/minecraft/data:/minecraft/data         # schreibbar: Backup zurückspielen, Resets, Server-Einstellungen
+      - /opt/stacks/minecraft/backups:/minecraft/backups:ro   # Backups kann das Panel nur lesen
     networks: [default, minecraft, docker-api]
     read_only: true
     cap_drop: [ALL]

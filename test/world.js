@@ -76,6 +76,20 @@ export function region(chunks, stamp = 1) {
   return Buffer.concat(parts);
 }
 
+// entries: [Name, Inhalt oder null für Ordner, Typ], wie "tar -C /data ." von GNU tar
+export function tar(entries) {
+  const blocks = entries.flatMap(([name, content, type = content === null ? '5' : '0']) => {
+    const body = Buffer.from(content ?? ''), head = Buffer.alloc(512);
+    if (Buffer.byteLength(name) > 100) return [tar([['././@LongLink', `${name}\0`, 'L'], [name.slice(0, 100), content, type]]).subarray(0, -1024)];
+    head.write(name, 0);
+    head.write('0000644\0' + '0001750\0' + '0001750\0' + body.length.toString(8).padStart(11, '0') + '\0' + '00000000000\0' + '        ' + type, 100);
+    head.write('ustar  \0', 257);
+    head.write(head.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, '0') + '\0 ', 148);
+    return [head, body, Buffer.alloc((512 - body.length % 512) % 512)];
+  });
+  return Buffer.concat([...blocks, Buffer.alloc(1024)]);
+}
+
 export const PLAYER_IDS = { Alex_01: '11111111-1111-4111-8111-111111111111', Steve: '22222222-2222-4222-8222-222222222222', Mia: '33333333-3333-4333-8333-333333333333' };
 
 // radius in Chunks um den Nullpunkt
@@ -109,7 +123,8 @@ export function writeWorld(dataDir, radius = 4) {
     Inventory: [{ Slot: 0, id: 'minecraft:iron_pickaxe', count: 1, components: { 'minecraft:damage': 50 } }, { Slot: 9, id: 'minecraft:bread', count: 12 }],
   })));
   writeFileSync(join(dataDir, 'usercache.json'), JSON.stringify(Object.entries(PLAYER_IDS).map(([name, uuid]) => ({ name, uuid, expiresOn: '2027-01-12 14:59:47 +0000' }))));
-  mkdirSync(join(dataDir, 'logs'));
+  writeFileSync(join(world, 'level.dat'), gzipSync(nbt({ Data: { version: 19133 } })));
+  mkdirSync(join(dataDir, 'logs'), { recursive: true });
   writeFileSync(join(dataDir, 'logs', 'latest.log'), '[12:00:00] [Server thread/INFO]: Done (4.2s)!\n');
   writeFileSync(join(dataDir, 'logs', '2026-12-11-1.log.gz'), gzipSync('[09:00:00] [Server thread/INFO]: <Steve> Guten Morgen\n'));
 }

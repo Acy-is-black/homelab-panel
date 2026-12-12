@@ -15,6 +15,7 @@ services:
       UID: "1000"
       GID: "1000"
       MEMORY: "2G"
+      MOTD: "Testserver"   # Diese Einstellung darf das Panel nicht ändern
       ENABLE_WHITELIST: "TRUE"
       ENFORCE_WHITELIST: "TRUE"
       WHITELIST: "Notch"

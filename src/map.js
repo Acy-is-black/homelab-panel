@@ -1,6 +1,6 @@
 // Zeichnet eine Draufsicht der Welt aus den Region-Dateien von Minecraft 26.4. Eine Region sind 32 × 32 Chunks, also 512 × 512 Blöcke.
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { crc32, deflate, gunzip, gzip, inflate } from 'node:zlib';
@@ -176,6 +176,12 @@ export function createMap({ worldDir, cacheDir }) {
   }
 
   return {
+    // Nach einem Tausch der Welt: Chunks, die es nicht mehr gibt, blieben sonst auf der Karte stehen.
+    clear() {
+      last = last.then(() => rm(cacheDir, { recursive: true, force: true }));
+      return last;
+    },
+
     // Immer nur eine Kachel gleichzeitig, damit höchstens ein Prozessorkern beschäftigt ist.
     tile(dimension, x, z) {
       const work = last.then(() => render(dimension, x, z));
