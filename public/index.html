@@ -4,18 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#101512">
-  <title>Homelab-Panel</title>
+  <meta name="theme-color" content="#2a1b11">
+  <title>Minecraft-Panel</title>
   <link rel="icon" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <div class="scene" aria-hidden="true">
+    <canvas id="scene"></canvas>
+    <div id="tags"></div>
+  </div>
+
   <main id="login" class="login" hidden>
-    <form id="login-form" class="card">
-      <img src="/icon.svg" alt="" width="44" height="44">
-      <h1 id="login-title">Anmelden</h1>
-      <p id="login-hint" class="muted" hidden>Lege dein Passwort fest (mindestens 12 Zeichen). Den Einmal-Code findest du in Portainer unter Containers → panel → Logs.</p>
+    <form id="login-form" class="room">
+      <h1 id="login-title" class="sr">Anmelden</h1>
+      <p id="login-hint" hidden>Lege dein Passwort fest (mindestens 12 Zeichen). Den Einmal-Code findest du in Portainer unter Containers → panel → Logs.</p>
       <label id="code-field" hidden>Einmal-Code <input name="code" autocomplete="one-time-code" spellcheck="false"></label>
       <label>Passwort <input name="password" type="password" required autocomplete="current-password"></label>
       <button id="login-button" class="primary">Anmelden</button>
@@ -25,72 +29,94 @@
 
   <div id="panel" hidden>
     <header>
-      <img src="/icon.svg" alt="" width="28" height="28">
-      <h1>Minecraft</h1>
-      <button id="logout" class="quiet">Abmelden</button>
+      <h1><img src="/icon.svg" alt="" width="28" height="28">Minecraft</h1>
+      <button id="logout">Abmelden</button>
     </header>
 
-    <main class="grid">
-      <p id="problems" class="error wide" role="alert" hidden></p>
+    <main data-tab="players">
+      <canvas id="ground" aria-hidden="true"></canvas>
 
-      <section class="card wide hero">
-        <div>
-          <p id="state" class="state" role="status">Lade …</p>
+      <section class="sign" aria-label="Server">
+        <div class="facts">
+          <p><span id="state" class="state" role="status">Lade …</span> <span id="uptime"></span></p>
           <p id="motd" class="muted"></p>
         </div>
         <div class="actions">
-          <button data-action="start">Starten</button>
-          <button data-action="restart">Neu starten</button>
-          <button data-action="stop" class="danger">Stoppen</button>
+          <button data-action="start" class="primary" hidden>Starten</button>
+          <button data-action="restart" hidden>Neu starten</button>
+          <button data-action="stop" class="danger" hidden>Stoppen</button>
         </div>
+        <div id="working" class="working" hidden></div>
       </section>
 
-      <section class="card">
-        <h2>Auslastung</h2>
-        <dl>
-          <div><dt>Prozessor</dt><dd id="cpu">–</dd></div>
-          <meter id="cpu-bar" max="100" high="85" value="0" aria-label="Prozessor"></meter>
-          <div><dt>Arbeitsspeicher</dt><dd id="ram">–</dd></div>
-          <meter id="ram-bar" max="1" high="0.95" value="0" aria-label="Arbeitsspeicher"></meter>
-          <div><dt>Version</dt><dd id="version">–</dd></div>
-          <div><dt>Läuft seit</dt><dd id="uptime">–</dd></div>
-        </dl>
-      </section>
+      <p id="problems" class="problems" role="alert" hidden></p>
 
-      <section class="card">
-        <h2>Spieler <span id="count" class="muted"></span></h2>
-        <div id="players"></div>
-        <form id="player-form" class="command">
-          <input name="player" placeholder="Name für die Whitelist" aria-label="Minecraft-Name für die Whitelist" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="\w{1,16}" title="Nur Buchstaben, Zahlen und _, höchstens 16 Zeichen" required>
-          <button>Hinzufügen</button>
-        </form>
-        <p id="player-result" class="muted result" role="status"></p>
-      </section>
+      <div class="column">
+        <section class="room" data-area="players">
+          <div class="head">
+            <h2>Spieler</h2>
+            <p id="count" class="muted"></p>
+          </div>
+          <p id="no-players" class="empty" hidden>Noch steht niemand auf der Whitelist. Trage unten den ersten Namen ein.</p>
+          <div id="players"></div>
+          <form id="player-form" class="command">
+            <input name="player" placeholder="Name für die Whitelist" aria-label="Minecraft-Name für die Whitelist" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="\w{1,16}" title="Nur Buchstaben, Zahlen und _, höchstens 16 Zeichen" required>
+            <button>Hinzufügen</button>
+          </form>
+          <p id="player-result" class="muted result" role="status"></p>
+        </section>
 
-      <section class="card wide">
-        <h2>Konsole</h2>
-        <div id="log" class="log" tabindex="0" role="log" aria-live="off" aria-label="Server-Log"></div>
-        <form id="command-form" class="command">
-          <input name="command" placeholder="Befehl, z. B. say Hallo" aria-label="Befehl" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1400" required>
-          <button class="primary">Senden</button>
-        </form>
-      </section>
+        <section class="room" data-area="console">
+          <div class="head">
+            <h2>Konsole</h2>
+            <label class="check"><input id="hide-rcon" type="checkbox" checked> RCON-Verbindungen ausblenden</label>
+          </div>
+          <div id="log" class="log" tabindex="0" role="log" aria-live="off" aria-label="Server-Log"></div>
+          <div class="quick" role="group" aria-label="Schnellbefehle">
+            <button data-command="time set day">Tag</button>
+            <button data-command="time set night">Nacht</button>
+            <button data-command="weather clear">Klares Wetter</button>
+            <button data-command="save-all">Welt speichern</button>
+          </div>
+          <form id="command-form" class="command">
+            <input name="command" placeholder="Befehl, z. B. say Hallo" aria-label="Befehl" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1400" required>
+            <button class="primary">Senden</button>
+          </form>
+        </section>
+      </div>
 
-      <section class="card wide">
-        <div class="head">
-          <h2>Backups</h2>
-          <button id="backup" disabled>Backup jetzt</button>
-        </div>
-        <ul id="backups" class="backups"></ul>
-        <p id="no-backups" class="muted" hidden>Noch keine Backups.</p>
-      </section>
+      <div class="column">
+        <section class="room" data-area="load">
+          <div class="head"><h2>Auslastung</h2></div>
+          <div class="chart" id="cpu"></div>
+          <div class="chart" id="ram"></div>
+        </section>
+
+        <section class="room" data-area="backups">
+          <div class="head">
+            <h2>Backups</h2>
+            <button id="backup" disabled>Backup jetzt</button>
+          </div>
+          <div id="backup-working" class="working" hidden></div>
+          <p id="last-backup"></p>
+          <ul id="backups"></ul>
+          <p id="no-backups" class="empty" hidden>Noch kein Backup. Mit „Backup jetzt“ legst du das erste an.</p>
+        </section>
+      </div>
     </main>
+
+    <nav aria-label="Bereiche">
+      <button data-show="players">Spieler</button>
+      <button data-show="load">Auslastung</button>
+      <button data-show="console">Konsole</button>
+      <button data-show="backups">Backups</button>
+    </nav>
   </div>
 
-  <dialog id="confirm">
+  <dialog id="confirm" aria-labelledby="confirm-title">
     <form method="dialog">
       <h2 id="confirm-title"></h2>
-      <p id="confirm-text" class="muted"></p>
+      <p id="confirm-text"></p>
       <div class="actions">
         <button value="no" autofocus>Abbrechen</button>
         <button value="yes" class="danger" id="confirm-yes"></button>

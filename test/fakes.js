@@ -81,7 +81,7 @@ export async function startFakes({ password }) {
       }));
     }
     if (path.startsWith('logs')) {
-      res.write('[12:00:00] [Server thread/INFO]: \x1b[32mDone (4.2s)!\x1b[0m\r\n[12:00:01] [Server thread/WARN]: Can\'t keep up!\r\n[12:00:02] [Server thread/ERROR]: <b>Beispiel</b>\r\n');
+      res.write('[12:00:00] [Server thread/INFO]: \x1b[32mDone (4.2s)!\x1b[0m\r\n[12:00:01] [Server thread/WARN]: Can\'t keep up!\r\n[12:00:02] [Server thread/ERROR]: <b>Beispiel</b>\r\n[12:00:03] [RCON Listener #1/INFO]: Thread RCON Client /172.18.0.4 started\r\n[12:00:03] [RCON Client /172.18.0.4 #2/INFO]: Thread RCON Client /172.18.0.4 shutting down\r\n');
       world.logClients.add(res);
       res.on('close', () => world.logClients.delete(res));
       return;

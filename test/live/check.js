@@ -38,6 +38,11 @@ await player('Dinnerbone', 'pardon');
 await until('entsperrt', (s) => !s.banned.length);
 assert.ok((await post('minecraft/command', { command: 'help' })).answer.length > 1000);
 
+// Die Schnellbefehle der Konsole
+for (const command of ['time set day', 'time set night', 'weather clear', 'save-all']) {
+  assert.doesNotMatch((await post('minecraft/command', { command })).answer, /unknown|incorrect|<--/i);
+}
+
 await until('erstes automatisches Backup fertig', (s) => s.backups.files.length && !s.backups.running);
 const before = (await status()).backups.files.length;
 await post('minecraft/backup', {});
