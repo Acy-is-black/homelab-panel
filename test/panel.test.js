@@ -6,12 +6,14 @@ import { before, mock, test } from 'node:test';
 import { chatEvent } from '../public/chat.js';
 import { blockColor } from '../public/blocks.js';
 import { ITEM_IDS, ITEM_LABELS, itemLabel } from '../public/items.js';
+import { createAuth } from '../src/auth.js';
 import { createEvents, direction, heat } from '../src/events.js';
 import { createMap } from '../src/map.js';
 import { parseNbt, parseSnbt } from '../src/nbt.js';
 import { RULES } from '../src/modules/catalog.js';
 import { createMinecraft, parsePlayers } from '../src/modules/minecraft.js';
 import { nextRun } from '../src/restart.js';
+import { RIGHTS } from '../src/rights.js';
 import { createPanel } from '../src/server.js';
 import { startFakes } from './fakes.js';
 import { chunk, nbt, region } from './world.js';
@@ -482,48 +484,86 @@ test('falsches RCON-Passwort wird verständlich gemeldet', async () => {
   assert.match(s.problems[0], /RCON-Passwort stimmt nicht/);
 });
 
-test('Gast: nur ansehen, starten, stoppen und neu starten', async () => {
-  assert.deepEqual(await (await get('guest')).json(), { enabled: false });
-  assert.equal((await post('guest', { password: 'kurz' })).status, 400);
-  assert.equal((await post('guest', { password })).status, 400);
-  const guestPassword = 'ein-gast-passwort';
-  assert.deepEqual(await (await post('guest', { password: guestPassword })).json(), { enabled: true });
-  assert.ok(!readFileSync(join(dataDir, 'users.json'), 'utf8').includes(guestPassword));
+test('Konten: jedes darf nur, was eingeschaltet ist', async () => {
+  const save = (body) => post('accounts', body);
+  const lena = 'ein-passwort-fuer-lena';
+  assert.deepEqual((await (await get('accounts')).json()).accounts, []);
+  assert.equal((await save({ create: true, name: 'Lena', password: 'kurz' })).status, 400);
+  assert.equal((await save({ create: true, name: 'Lena' })).status, 400);
+  assert.equal((await save({ create: true, name: 'Lena', password })).status, 400);
+  assert.equal((await save({ create: true, name: '__proto__', password: lena })).status, 400);
+  assert.equal((await save({ create: true, name: 'Lena', password: lena, rights: ['alles'] })).status, 400);
+  assert.equal((await save({ name: 'Lena', rights: [] })).status, 404);
+  assert.equal((await save({ create: true, name: 'Lena', password: lena, rights: [] })).status, 200);
+  assert.equal((await save({ create: true, name: 'lena', password: lena })).status, 409);
+  assert.equal((await save({ create: true, name: 'Tom', password: 'ein-passwort-fuer-tom', rights: ['chat'] })).status, 200);
+  assert.ok(!readFileSync(join(dataDir, 'users.json'), 'utf8').includes(lena));
 
-  const enter = async () => (await post('login', { password: guestPassword })).headers.get('set-cookie').split(';')[0];
-  const own = { cookie: await enter() };
-  const see = async (path) => { const res = await fetch(`${base}/api/${path}`, { headers: own }); await res.body?.cancel(); return res.status; };
-  assert.equal((await (await fetch(`${base}/api/session`, { headers: own })).json()).guest, true);
-  assert.equal((await (await get('session')).json()).guest, false);
+  assert.equal((await post('login', { name: 'Tom', password: lena })).status, 401);
+  assert.equal((await post('login', { name: 'Niemand', password })).status, 401);
+  assert.equal((await post('login', { password: lena })).status, 401);
+  assert.equal((await post('login', { password })).status, 200);
+  const enter = async (name, password) => ({ cookie: (await post('login', { name, password })).headers.get('set-cookie').split(';')[0] });
+  let own = await enter('lena ', lena);
+  const ask = async (route, body = {}) => {
+    const [kind, name] = route.split(' '), sending = kind === 'POST' || kind === 'UPLOAD';
+    const res = await fetch(`${base}/api/minecraft/${name}`, { headers: { ...own, ...(sending && { 'Content-Type': kind === 'POST' ? 'application/json' : 'application/octet-stream' }) }, ...(sending && { method: 'POST', body: JSON.stringify(body) }) });
+    await res.body?.cancel();
+    return res.status;
+  };
+  assert.deepEqual(await (await fetch(`${base}/api/session`, { headers: own })).json(), { needsSetup: false, loggedIn: true, name: 'Lena', rights: [] });
 
-  // Jede Route des Moduls: Was nicht auf der Liste steht, muss gesperrt sein.
-  const allowed = ['GET status', 'GET map', 'GET stats', 'STREAM tile', 'POST action', 'POST cancel'];
+  // Ohne Rechte ist jede Route zu, außer Status und Bestenliste.
   const routes = Object.keys(createMinecraft({ ...fakes.config, rconPassword: 'geheim', stateDir: tmp() }));
   assert.ok(routes.length > 25);
-  for (const route of routes.filter((key) => !allowed.includes(key))) {
-    const [kind, name] = route.split(' ');
-    const res = kind === 'GET' || kind === 'STREAM' ? await see(`minecraft/${name}`)
-      : (await fetch(`${base}/api/minecraft/${name}`, { method: 'POST', headers: { ...own, 'Content-Type': kind === 'UPLOAD' ? 'application/octet-stream' : 'application/json' }, body: '{}' })).status;
-    assert.equal(res, 403, route);
-  }
-  for (const name of ['status', 'map', 'stats']) assert.equal(await see(`minecraft/${name}`), 200, name);
-  assert.equal((await post('minecraft/action', { name: 'quatsch' }, own)).status, 400);
-  assert.equal((await post('minecraft/action', { name: 'restart' }, own)).status, 200);
+  for (const route of routes) assert.equal(await ask(route), ['GET status', 'GET stats'].includes(route) ? 200 : 403, route);
+  // Jede Route, die ein Recht nennt, gibt es wirklich, und nur das Herunterladen von Backups gehört zu keinem.
+  const named = RIGHTS.flatMap((right) => right.routes.map((route) => route.split(' ').slice(0, 2).join(' ')));
+  assert.deepEqual(routes.filter((route) => !named.includes(route)), ['GET status', 'GET stats', 'STREAM download']);
+  assert.deepEqual(named.filter((route) => !routes.includes(route)), []);
+
+  // Rechte gelten sofort, ohne neue Anmeldung. Der Wert zählt, nicht nur die Route.
+  await save({ name: 'Lena', rights: ['start', 'whitelist'] });
+  assert.equal(await ask('POST action', { name: 'stop' }), 403);
+  assert.equal(await ask('POST action', { name: 'stop', action: 'start' }), 403);
+  assert.equal(await ask('POST action', { name: ['start'] }), 403);
+  assert.equal(await ask('POST player', { name: 'Alex_01', action: 'whitelist-add' }), 200);
+  assert.equal(await ask('POST player', { name: 'Alex_01', action: 'op' }), 403);
+  for (const path of ['accounts', 'home/status']) assert.notEqual((await fetch(`${base}/api/${path}`, { headers: own })).status, 200);
+  assert.equal((await post('accounts', { name: 'Lena', rights: ['files'] }, own)).status, 404);
+
+  // Ein neues Passwort meldet ab, die Rechte bleiben.
+  await save({ name: 'Lena', password: 'noch-ein-passwort' });
+  assert.equal(await ask('GET status'), 401);
+  own = await enter('Lena', 'noch-ein-passwort');
+  assert.deepEqual((await (await get('accounts')).json()).accounts, [{ name: 'Lena', rights: ['start', 'whitelist'] }, { name: 'Tom', rights: ['chat'] }]);
+
+  // Der Chat zeigt nicht das ganze Log und endet, sobald das Recht weg ist.
+  own = await enter('Tom', 'ein-passwort-fuer-tom');
+  assert.equal(await ask('STREAM logs'), 403);
+  const chat = await fetch(`${base}/api/minecraft/chat`, { headers: own });
+  assert.equal(chat.status, 200);
+  const all = (async () => { let text = ''; try { for await (const part of chat.body) text += Buffer.from(part); } catch { /* abgebrochen */ } return text; })();
   await new Promise((r) => setTimeout(r, 200));
-  // Das eigene Passwort ändern oder den Zugang verlängern darf ein Gast nicht.
-  assert.equal(await see('guest'), 404);
-  assert.equal((await post('guest', { password: 'noch-ein-passwort' }, own)).status, 404);
+  await save({ name: 'Tom', rights: [] });
+  for (const line of (await all).split('\n').filter((line) => line.startsWith('data: '))) assert.ok(chatEvent(line.slice(6)), line);
 
-  // Die Gast-Anmeldung setzt die Sperre nicht zurück.
+  // Die Anmeldung mit einem Konto setzt die Sperre nicht zurück.
+  await post('login', { password });
   for (let i = 0; i < 3; i++) assert.equal((await post('login', { password: 'x' })).status, 401);
-  await enter();
-  assert.equal((await post('login', { password: 'x' })).status, 401);
-  assert.equal((await post('login', { password: 'x' })).status, 401);
-  assert.equal((await post('login', { password: guestPassword })).status, 429);
+  await enter('Tom', 'ein-passwort-fuer-tom');
+  for (let i = 0; i < 2; i++) assert.equal((await post('login', { password: 'x' })).status, 401);
+  assert.equal((await post('login', { name: 'Tom', password: 'ein-passwort-fuer-tom' })).status, 429);
 
-  assert.deepEqual(await (await post('guest', { password: null })).json(), { enabled: false });
-  assert.equal(await see('minecraft/status'), 401);
+  await save({ remove: 'Tom' });
+  assert.equal(await ask('GET status'), 401);
   assert.equal((await get('minecraft/status')).status, 200);
+});
+
+test('Der Gast von früher bleibt als Konto erhalten', () => {
+  const dir = tmp();
+  writeFileSync(join(dir, 'users.json'), JSON.stringify({ admin: { salt: '', hash: '' }, guest: { salt: '', hash: '' } }));
+  assert.deepEqual(createAuth(dir).accounts(), [{ name: 'Gast', rights: ['start', 'stop', 'map'] }]);
 });
 
 test('Abmelden beendet die Sitzung, Passwort gilt nach Neustart, Sperre nach 5 Versuchen', async () => {

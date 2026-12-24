@@ -19,6 +19,7 @@ import { createRestarter } from '../restart.js';
 import { createSettings } from '../settings.js';
 import { createStore } from '../store.js';
 import { createWorlds } from '../worlds.js';
+import { chatEvent } from '../../public/chat.js';
 import { DIFFICULTIES, EFFECTS, EFFECT_DURATIONS, GAMEMODES, MAX_COUNT, RULES, RULE_GROUPS, TIMES, WEATHER } from './catalog.js';
 
 const ACTIONS = ['start', 'stop', 'restart'];
@@ -568,7 +569,7 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
   }
   const must = async (command) => check((await run(command)).answer);
 
-  async function logs(req, res) {
+  async function logs(req, res, wanted = () => true) {
     const abort = new AbortController();
     res.on('close', () => abort.abort());
     let source;
@@ -584,7 +585,10 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     const lines = createInterface({ input: source });
     // readline reicht Fehler der Quelle weiter, ohne Handler würde das Panel abstürzen.
     lines.on('error', () => lines.close());
-    lines.on('line', (line) => res.write(`data: ${stripVTControlCharacters(line).replace(/\r/g, '')}\n\n`));
+    lines.on('line', (raw) => {
+      const line = stripVTControlCharacters(raw).replace(/\r/g, '');
+      if (wanted(line)) res.write(`data: ${line}\n\n`);
+    });
     lines.on('close', () => { clearInterval(keepAlive); res.end(); });
   }
 
@@ -625,6 +629,8 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     'STREAM tile': tile,
     'STREAM logfile': logFile,
     'STREAM download': download,
-    'STREAM logs': logs,
+    'STREAM logs': (req, res) => logs(req, res),
+    // Nur Chat-Zeilen: Im ganzen Log stehen auch IP-Adressen und Befehle.
+    'STREAM chat': (req, res) => logs(req, res, chatEvent),
   };
 }

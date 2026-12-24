@@ -32,6 +32,7 @@ const STEPS = {
   swap: 'Welt wird getauscht …', start: 'Server startet …', undo: 'Alter Stand kommt zurück …',
 };
 const COUNTDOWNS = { restart: 'Neustart in', stop: 'Stoppt in' };
+const PLAYER_RIGHTS = { 'whitelist-add': 'whitelist', 'whitelist-remove': 'whitelist', op: 'op', deop: 'op', kick: 'kick', ban: 'kick', pardon: 'kick' };
 const PLAYER_ACTIONS = {
   'whitelist-add': { label: 'Auf die Whitelist' },
   'whitelist-remove': { label: 'Von der Whitelist nehmen', confirm: 'Der Spieler kann dann nicht mehr beitreten.' },
@@ -43,7 +44,9 @@ const PLAYER_ACTIONS = {
 };
 
 let needsSetup = false;
-let guest = false;
+// Rechte dieses Kontos, null beim Besitzer: der darf alles.
+let rights = null;
+const can = (...ids) => !rights || ids.some((id) => rights.includes(id));
 let pollTimer;
 let logSource;
 let status;
@@ -72,6 +75,7 @@ function showLogin() {
   $('login-title').textContent = needsSetup ? 'Panel einrichten' : 'Anmelden';
   $('login-button').textContent = needsSetup ? 'Passwort festlegen' : 'Anmelden';
   $('login-hint').hidden = $('code-field').hidden = !needsSetup;
+  $('name-field').hidden = needsSetup;
   scene({ word: needsSetup ? 'EINRICHTEN' : 'ANMELDEN', light: .5, busy: false, grass: false, players: [], form: $('login-form') });
   $('login-form').code.required = needsSetup;
   $('login-form').password.autocomplete = needsSetup ? 'new-password' : 'current-password';
@@ -85,14 +89,11 @@ function showPanel() {
   $('login').hidden = true;
   $('panel').hidden = false;
   scene({ word: 'MOMENT', busy: true, form: null });
+  for (const node of document.querySelectorAll('[data-right]')) node.classList.toggle('denied', !can(...node.dataset.right.split(' ')));
   poll();
-  if (guest) {
-    for (const node of document.querySelectorAll('header a, nav button:not([data-show=players], [data-show=map]), #player-form')) node.hidden = true;
-    return;
-  }
-  openLog();
-  loadCatalog();
-  loadGuest();
+  if (can('console', 'chat')) openLog();
+  if (can('control', 'world')) loadCatalog();
+  if (!rights) loadAccounts();
 }
 
 $('login-form').addEventListener('submit', async (event) => {
@@ -103,7 +104,7 @@ $('login-form').addEventListener('submit', async (event) => {
   button.disabled = true;
   button.textContent = 'Einen Moment …';
   try {
-    await api(needsSetup ? 'setup' : 'login', { code: form.code.value, password: form.password.value });
+    await api(needsSetup ? 'setup' : 'login', { code: form.code.value, name: form.elements.name.value, password: form.password.value });
     // Neu laden statt umschalten: Nach einem Panel-Update wäre hier sonst noch die alte Oberfläche offen.
     location.reload();
   } catch (err) {
@@ -125,7 +126,10 @@ $('logout').addEventListener('click', async () => {
 async function poll() {
   clearTimeout(pollTimer);
   try {
-    status = await api('minecraft/status');
+    const [next, now] = await Promise.all([api('minecraft/status'), rights && api('session')]);
+    // Der Besitzer hat die Rechte dieses Kontos geändert.
+    if (now?.rights && String(now.rights) !== String(rights)) return location.reload();
+    status = next;
     render();
   } catch (err) {
     showProblems([err.message]);
@@ -165,7 +169,7 @@ function render() {
   $('uptime').textContent = startedAt && !busy ? `seit ${duration(startedAt)}` : '';
   $('motd').textContent = game ? [game.motd, `Version ${game.version}`].filter(Boolean).join(' · ') : '';
 
-  $('count').textContent = game ? `${game.online} von ${game.max} online` : guest ? '' : 'Verwalten geht, sobald der Server läuft.';
+  $('count').textContent = game ? `${game.online} von ${game.max} online` : !can('whitelist', 'kick', 'op') ? '' : 'Verwalten geht, sobald der Server läuft.';
   samples.push({ time: Date.now(), cpu: stats?.cpuPercent, ram: stats?.memory, ramLimit: stats?.memoryLimit });
   while (samples[0].time < Date.now() - HISTORY_MS) samples.shift();
   for (const draw of charts) draw();
@@ -182,7 +186,7 @@ function render() {
   for (const button of document.querySelectorAll('[data-command], #player-form button, #message-form button')) button.disabled = state !== 'online';
   $('world').disabled = state !== 'online';
   if (state !== 'online') worldAsked = 0;
-  else if (!guest && Date.now() - worldAsked > WORLD_MS) loadWorld();
+  else if (can('world') && Date.now() - worldAsked > WORLD_MS) loadWorld();
   renderWorld();
   renderTick();
   renderEvents();
@@ -190,7 +194,11 @@ function render() {
   if (Date.now() - rankingAsked > RANKING_MS) loadRanking();
   for (const button of document.querySelectorAll('#settings-save, [data-reset], #reset-player button, #backups button, #old-worlds button')) button.disabled = !ready();
   // Nach jedem Start, Stopp oder Reset kann sich hier etwas geändert haben.
-  if (!guest && changed($('settings'), [state, busy])) { loadSettings(); loadResets(); if (entry?.entries) openPath(here, $('files-result').textContent); }
+  if (changed($('settings'), [state, busy])) {
+    if (can('settings')) loadSettings();
+    if (can('reset')) loadResets();
+    if (entry?.entries) openPath(here, $('files-result').textContent);
+  }
 }
 
 // Nichts läuft gerade, das sich mit einem Reset in die Quere käme.
@@ -290,30 +298,33 @@ function renderPlayers() {
   const names = [...new Set([...online, ...[...whitelist, ...ops, ...banned].sort((a, b) => a.localeCompare(b))])];
   $('no-players').hidden = names.length > 0;
   $('players').replaceChildren(...names.map((name) => {
-    const row = element(guest ? 'div' : 'details', '', `${guest ? 'row ' : ''}${online.includes(name) ? '' : 'away'}`);
-    row.dataset.name = name;
-    row.open = open.has(name);
-    const summary = element(guest ? 'div' : 'summary', ''), who = element('div', '', 'who');
-    who.append(element('b', name));
-    who.append(online.includes(name) ? element('span', 'Online', 'online') : element('span', 'Nicht da'));
-    if (ops.includes(name)) who.append(element('span', 'Op'));
-    if (banned.includes(name)) who.append(element('span', 'Gesperrt', 'ban'));
-    else if (!whitelist.includes(name)) who.append(element('span', 'Nicht auf der Whitelist'));
-    summary.append(faceCanvas(name), who);
-    if (guest) {
-      row.append(summary);
-      return row;
-    }
     const actions = element('div', '', 'actions');
     const offered = [
       whitelist.includes(name) ? 'whitelist-remove' : 'whitelist-add',
       ops.includes(name) ? 'deop' : 'op',
       ...(online.includes(name) ? ['kick'] : []),
       banned.includes(name) ? 'pardon' : 'ban',
-    ];
-    const control = online.includes(name) ? element('button', 'Steuern', 'primary') : element('button', 'Inventar ansehen');
-    control.addEventListener('click', () => openControl(name));
-    actions.append(control);
+    ].filter((action) => can(PLAYER_RIGHTS[action]));
+    const plain = !offered.length && !can('control', 'inventory');
+    const row = element(plain ? 'div' : 'details', '', `${plain ? 'row ' : ''}${online.includes(name) ? '' : 'away'}`);
+    row.dataset.name = name;
+    row.open = open.has(name);
+    const summary = element(plain ? 'div' : 'summary', ''), who = element('div', '', 'who');
+    who.append(element('b', name));
+    who.append(online.includes(name) ? element('span', 'Online', 'online') : element('span', 'Nicht da'));
+    if (ops.includes(name)) who.append(element('span', 'Op'));
+    if (banned.includes(name)) who.append(element('span', 'Gesperrt', 'ban'));
+    else if (!whitelist.includes(name)) who.append(element('span', 'Nicht auf der Whitelist'));
+    summary.append(faceCanvas(name), who);
+    if (plain) {
+      row.append(summary);
+      return row;
+    }
+    if (can('control', 'inventory')) {
+      const control = online.includes(name) && can('control') ? element('button', 'Steuern', 'primary') : element('button', 'Inventar ansehen');
+      control.addEventListener('click', () => openControl(name));
+      actions.append(control);
+    }
     for (const action of offered) {
       const button = element('button', PLAYER_ACTIONS[action].label, PLAYER_ACTIONS[action].danger ? 'danger' : '');
       button.disabled = !running;
@@ -366,7 +377,9 @@ function renderBackups() {
     back.setAttribute('aria-label', `Backup vom ${when} zurückspielen`);
     back.disabled = !ready();
     back.addEventListener('click', () => reset('Backup zurückspielen?', `Die Welt wird wieder so wie am ${when}. Alles, was danach gebaut wurde, ist dann weg.`, 'Zurückspielen', { kind: 'restore', file: name }));
-    item.append(link, back);
+    // Im Backup stehen auch Passwörter, deshalb lädt es nur der Besitzer herunter.
+    if (!rights) item.append(link);
+    if (can('reset')) item.append(back);
     return item;
   }));
 }
@@ -577,32 +590,82 @@ $('schedule-form').addEventListener('submit', async (event) => {
 });
 $('schedule-form').enabled.addEventListener('change', () => $('schedule-form').requestSubmit());
 
-// Gast-Zugang
-function showGuest({ enabled }, text = enabled ? 'Der Gast-Zugang ist an.' : 'Der Gast-Zugang ist aus.') {
-  $('guest-end').hidden = !enabled;
-  $('guest-result').textContent = text;
-}
-async function loadGuest() {
+// Konten
+async function loadAccounts() {
   try {
-    showGuest(await api('guest'));
+    renderAccounts(await api('accounts'));
   } catch (err) {
-    $('guest-result').textContent = err.message;
+    $('account-result').textContent = err.message;
   }
 }
-async function changeGuest(password, text) {
+async function changeAccount(change, text) {
   try {
-    showGuest(await api('guest', { password }), text);
-    $('guest-form').reset();
+    renderAccounts(await api('accounts', change));
+    $('account-result').textContent = text;
+    return true;
   } catch (err) {
-    $('guest-result').textContent = err.message;
+    $('account-result').textContent = err.message;
+    // Schalter wieder so zeigen, wie es wirklich ist.
+    $('accounts').dataset.key = '';
+    loadAccounts();
   }
 }
-$('guest-form').addEventListener('submit', (event) => {
+function accountRow(list, { name, rights: own }, open) {
+  const row = element('details', '', 'fold'), summary = element('summary', name), body = element('div', '');
+  row.dataset.name = name;
+  row.open = open;
+  summary.append(element('small', `${own.length} von ${list.length} Rechten`));
+  const set = (next) => changeAccount({ name, rights: next }, `Gespeichert für ${name}.`);
+  const rightRow = ({ id, label, hint }) => {
+    const line = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', label);
+    Object.assign(input, { type: 'checkbox', checked: own.includes(id) });
+    input.setAttribute('role', 'switch');
+    input.dataset.id = id;
+    input.addEventListener('change', () => set([...body.querySelectorAll('[role=switch]:checked')].map((node) => node.dataset.id)));
+    if (hint) text.append(element('small', hint));
+    line.append(input, text);
+    return line;
+  };
+  const all = element('button', 'Alles an'), none = element('button', 'Alles aus'), quick = element('div', '', 'actions');
+  all.addEventListener('click', async () => {
+    if (await confirmAction(`${name} alles erlauben?`, `Dann kann ${name} auch Dateien und die Welt löschen und sich im Spiel Op geben.`, 'Alles erlauben')) set(list.map(({ id }) => id));
+  });
+  none.addEventListener('click', () => set([]));
+  quick.append(all, none);
+  const form = element('form', '', 'command'), password = document.createElement('input');
+  Object.assign(password, { placeholder: 'Neues Passwort', minLength: 12, required: true, autocomplete: 'off', spellcheck: false });
+  password.setAttribute('aria-label', `Neues Passwort für ${name}`);
+  form.append(password, element('button', 'Ändern'));
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (await changeAccount({ name, password: password.value }, `Neues Passwort für ${name} gespeichert. Das Konto muss sich neu anmelden.`)) password.value = '';
+  });
+  const remove = element('button', 'Konto löschen', 'danger'), end = element('div', '', 'actions');
+  remove.addEventListener('click', async () => {
+    if (await confirmAction(`Konto „${name}“ löschen?`, 'Wer damit angemeldet ist, fliegt sofort raus.', 'Löschen')) changeAccount({ remove: name }, `${name} ist gelöscht.`);
+  });
+  end.append(remove);
+  body.append(quick, ...list.filter(({ danger }) => !danger).map(rightRow), element('h3', 'Vorsicht, damit geht viel kaputt'), ...list.filter(({ danger }) => danger).map(rightRow), form, end);
+  row.append(summary, body);
+  return row;
+}
+function renderAccounts({ rights: list, accounts }) {
+  const box = $('accounts');
+  if (!changed(box, accounts)) return;
+  const open = new Set([...box.querySelectorAll('details[open]')].map((row) => row.dataset.name)), at = document.activeElement?.dataset.id;
+  const known = [...box.children].map((row) => row.dataset.name);
+  const focused = document.activeElement?.closest?.('#accounts details')?.dataset.name;
+  // Ein gerade angelegtes Konto gleich aufklappen.
+  box.replaceChildren(...accounts.map((account) => accountRow(list, account, open.has(account.name) || Boolean(fresh && !known.includes(account.name)))));
+  if (at && focused) [...box.children].find((row) => row.dataset.name === focused)?.querySelector(`[data-id=${at}]`)?.focus();
+}
+let fresh = false;
+$('account-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  changeGuest(event.target.password.value, 'Gespeichert. Der Gast-Zugang ist an, bisherige Gäste müssen sich neu anmelden.');
-});
-$('guest-end').addEventListener('click', async () => {
-  if (await confirmAction('Gast-Zugang beenden?', 'Wer gerade als Gast angemeldet ist, fliegt sofort raus.', 'Beenden')) changeGuest(null);
+  const form = event.target, name = form.elements.name.value.trim();
+  fresh = true;
+  if (await changeAccount({ create: true, name, password: form.elements.password.value, rights: ['start', 'stop', 'map'] }, `${name} ist angelegt. Stell oben ein, was das Konto darf.`)) form.reset();
+  fresh = false;
 });
 
 function ruleRow({ id, label, hint, min, max }) {
@@ -686,9 +749,10 @@ for (const button of document.querySelectorAll('[data-set]')) {
 // Karte
 let mapData = { regions: {}, players: [], places: [], event: null };
 let selection = null;
-const map = createMapView($('map'), { onPick: (next) => { if (guest && !next?.place) return; selection = next; renderSide(); } });
+const map = createMapView($('map'), { onPick: (next) => { selection = next; renderSide(); } });
 
 async function loadMap() {
+  if (!can('map', 'places')) return;
   // Verborgene Karte (anderer Reiter) nicht abfragen, außer beim ersten Mal wegen der Orte.
   if (mapData.loaded && (!map.visible() || document.hidden)) return;
   try {
@@ -806,28 +870,27 @@ function renderSide() {
   back.addEventListener('click', () => { selection = null; renderSide(); });
   actions.append(back);
 
-  if (guest && place) {
-    side.replaceChildren(element('p', place.name, 'title'), element('p', `${DIMENSIONS[place.dimension]}, X ${place.x}, Y ${place.y}, Z ${place.z}`, 'muted'), actions);
-  } else if (spot) {
-    side.replaceChildren(element('p', `X ${spot.x}, Z ${spot.z}`, 'title'), saveForm(spot, result), bringForm(online, { action: 'spot', ...spot }, result), result, actions);
+  const saving = (where) => can('places') ? [saveForm(where, result)] : [], bringing = (action) => can('control') ? [bringForm(online, action, result)] : [];
+  if (spot) {
+    side.replaceChildren(element('p', `X ${spot.x}, Z ${spot.z}`, 'title'), ...saving(spot), ...bringing({ action: 'spot', ...spot }), result, actions);
   } else if (place) {
     const remove = element('button', 'Ort löschen', 'danger');
     remove.addEventListener('click', async () => {
       if (await confirmAction(`„${place.name}“ löschen?`, 'Nur der Eintrag auf der Karte verschwindet, in der Welt ändert sich nichts.', 'Löschen')) changePlaces({ remove: place.id }, result);
     });
-    actions.append(remove);
-    side.replaceChildren(element('p', place.name, 'title'), element('p', `${DIMENSIONS[place.dimension]}, X ${place.x}, Y ${place.y}, Z ${place.z}`, 'muted'), bringForm(online, { action: 'place', value: place.id }, result), result, actions);
+    if (can('places')) actions.append(remove);
+    side.replaceChildren(element('p', place.name, 'title'), element('p', `${DIMENSIONS[place.dimension]}, X ${place.x}, Y ${place.y}, Z ${place.z}`, 'muted'), ...bringing({ action: 'place', value: place.id }), result, actions);
   } else if (player) {
-    const open = element('button', 'Steuern', 'primary'), title = element('p', '', 'title');
+    const open = element('button', can('control') ? 'Steuern' : 'Inventar ansehen', 'primary'), title = element('p', '', 'title');
     title.append(faceCanvas(player), player);
     open.addEventListener('click', () => openControl(player));
-    actions.prepend(open);
-    side.replaceChildren(title, actions, saveForm({ player }, result), result);
+    if (can('control', 'inventory')) actions.prepend(open);
+    side.replaceChildren(title, actions, ...saving({ player }), result);
   } else {
     side.replaceChildren(
       element('p', 'Orte', 'title'),
       mapData.places.length ? placeList() : element('p', 'Noch keine Orte gespeichert.', 'muted'),
-      guest ? '' : element('p', 'Tippe auf die Karte, um einen Ort zu speichern oder jemanden hinzubringen.', 'muted'),
+      !can('places', 'control') ? '' : element('p', 'Tippe auf die Karte, um einen Ort zu speichern oder jemanden hinzubringen.', 'muted'),
     );
   }
 }
@@ -835,12 +898,12 @@ function renderSide() {
 // Fenster zum Steuern eines Spielers, für Abwesende nur mit dem Inventar
 let controlled;
 function openControl(name) {
-  if (guest) return;
+  if (!can('control', 'inventory')) return;
   controlled = name;
   const others = status.players.filter((player) => player !== name);
   $('control-name').replaceChildren(faceCanvas(name), name);
   $('control-result').textContent = '';
-  $('online-only').hidden = !status.players.includes(name) || status.state !== 'online';
+  $('online-only').hidden = !can('control') || !status.players.includes(name) || status.state !== 'online';
   const fill = (kind, options) => {
     const form = document.querySelector(`form[data-control=${kind}]`);
     form.hidden = !options.length;
@@ -1358,7 +1421,7 @@ toggleRcon();
 
 function openLog() {
   logSource?.close();
-  const source = logSource = new EventSource('/api/minecraft/logs');
+  const source = logSource = new EventSource(`/api/minecraft/${can('console') ? 'logs' : 'chat'}`);
   // Nach jedem Verbinden schickt der Server die letzten Zeilen neu.
   let connected = Infinity;
   source.onopen = () => { connected = Date.now(); $('log').replaceChildren(); $('chat').replaceChildren(); };
@@ -1450,6 +1513,6 @@ while (!session) {
   }
 }
 needsSetup = session.needsSetup;
-guest = session.guest;
+rights = session.rights ?? null;
 if (session.loggedIn) showPanel();
 else showLogin();

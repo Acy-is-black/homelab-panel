@@ -176,7 +176,11 @@ assert.ok(Math.abs(x - 40.5) < 2 && Math.abs(z + 39.5) < 2, `${x} ${z}`);
 const text = 'Grüße @a "} \\ /op jeb_';
 await post('minecraft/message', { text, big: true });
 await chatHas(`server|Server|${text.replace('@', '@\u200c')}`);
-for (const [name, bot] of [['jeb_', one], ['Dinnerbone', two]]) assert.ok(bot.saw(text), `${name} sieht die große Einblendung`);
+for (const [name, bot] of [['jeb_', one], ['Dinnerbone', two]]) {
+  // Die Einblendung kommt einen Moment nach der Chat-Zeile.
+  for (let i = 0; i < 50 && !bot.saw(text); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(bot.saw(text), `${name} sieht die große Einblendung`);
+}
 
 // Countdown: erst abbrechen, dann wirklich neu starten
 await post('minecraft/action', { name: 'restart', delay: 60 });

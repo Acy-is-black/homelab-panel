@@ -322,6 +322,7 @@ function showLogin() {
   const form = $('login-form');
   $('login-title').textContent = needsSetup ? 'Panel einrichten' : 'Mein Homelab';
   $('login-hint').hidden = $('code-field').hidden = !needsSetup;
+  $('name-field').hidden = needsSetup;
   form.code.required = needsSetup;
   form.password.autocomplete = needsSetup ? 'new-password' : 'current-password';
   $('login-button').textContent = needsSetup ? 'Passwort festlegen' : 'Anmelden';
@@ -337,7 +338,7 @@ $('login-form').onsubmit = async (event) => {
   $('login-error').textContent = '';
   $('login-button').disabled = true;
   try {
-    await api(needsSetup ? 'setup' : 'login', { code: form.code.value, password: form.password.value });
+    await api(needsSetup ? 'setup' : 'login', { code: form.code.value, name: form.elements.name.value, password: form.password.value });
     location.reload();
   } catch (err) {
     $('login-error').textContent = err.message;
@@ -366,7 +367,7 @@ while (!session) {
   }
 }
 needsSetup = session.needsSetup;
-if (session.guest) location.replace('/minecraft');
+if (session.rights) location.replace('/minecraft');
 else if (session.loggedIn) {
   $('home').hidden = false;
   poll();

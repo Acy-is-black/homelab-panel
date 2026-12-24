@@ -21,6 +21,7 @@
       <h1 id="login-title" class="sr">Anmelden</h1>
       <p id="login-hint" hidden>Lege dein Passwort fest (mindestens 12 Zeichen). Den Einmal-Code findest du in Portainer unter Containers → panel → Logs.</p>
       <label id="code-field" hidden>Einmal-Code <input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+      <label id="name-field">Name <small>Mit dem Hauptpasswort leer lassen.</small><input name="name" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="20"></label>
       <label>Passwort <input name="password" type="password" required autocomplete="current-password"></label>
       <button id="login-button" class="primary">Anmelden</button>
       <p id="login-error" class="error" role="alert"></p>
@@ -30,7 +31,7 @@
   <div id="panel" hidden>
     <header>
       <h1><img src="/icon.svg" alt="" width="28" height="28">Minecraft</h1>
-      <a class="button" href="/">Übersicht</a>
+      <a class="button" href="/" data-right="">Übersicht</a>
       <button id="logout">Abmelden</button>
     </header>
 
@@ -44,10 +45,10 @@
         </div>
         <p id="countdown" class="countdown" role="timer" hidden></p>
         <div class="actions">
-          <button id="cancel" class="primary" hidden>Abbrechen</button>
-          <button data-action="start" class="primary" hidden>Starten</button>
-          <button data-action="restart" hidden>Neu starten</button>
-          <button data-action="stop" class="danger" hidden>Stoppen</button>
+          <button id="cancel" class="primary" data-right="stop" hidden>Abbrechen</button>
+          <button data-action="start" data-right="start" class="primary" hidden>Starten</button>
+          <button data-action="restart" data-right="stop" hidden>Neu starten</button>
+          <button data-action="stop" data-right="stop" class="danger" hidden>Stoppen</button>
         </div>
         <div id="working" class="working" hidden></div>
       </section>
@@ -56,14 +57,14 @@
 
       <nav aria-label="Bereiche">
         <button data-show="players">Spieler</button>
-        <button data-show="map">Karte</button>
-        <button data-show="chat">Chat</button>
-        <button data-show="world">Welt</button>
-        <button data-show="console">Konsole</button>
-        <button data-show="logs">Logs</button>
-        <button data-show="files">Dateien</button>
-        <button data-show="backups">Backups</button>
-        <button data-show="settings">Einstellungen</button>
+        <button data-show="map" data-right="map places">Karte</button>
+        <button data-show="chat" data-right="chat">Chat</button>
+        <button data-show="world" data-right="world events">Welt</button>
+        <button data-show="console" data-right="console">Konsole</button>
+        <button data-show="logs" data-right="logs">Logs</button>
+        <button data-show="files" data-right="files">Dateien</button>
+        <button data-show="backups" data-right="backup reset">Backups</button>
+        <button data-show="settings" data-right="settings">Einstellungen</button>
       </nav>
 
       <section class="room wide" data-area="map">
@@ -98,7 +99,7 @@
         </div>
         <p id="no-players" class="empty" hidden>Noch steht niemand auf der Whitelist. Trage unten den ersten Namen ein.</p>
         <div id="players"></div>
-        <form id="player-form" class="command">
+        <form id="player-form" class="command" data-right="whitelist">
           <input name="player" placeholder="Name für die Whitelist" aria-label="Minecraft-Name für die Whitelist" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="\w{1,16}" title="Nur Buchstaben, Zahlen und _, höchstens 16 Zeichen" required>
           <button>Hinzufügen</button>
         </form>
@@ -123,7 +124,7 @@
         <p id="message-result" class="error result" role="alert"></p>
       </section>
 
-      <section class="room" data-area="world">
+      <section class="room" data-area="world" data-right="world">
         <div class="head">
           <h2>Welt</h2>
           <p id="world-time" class="muted"></p>
@@ -162,7 +163,7 @@
         <p id="world-result" class="muted result" role="status"></p>
       </section>
 
-      <section class="room" data-area="events">
+      <section class="room" data-area="events" data-right="events">
         <div class="head">
           <h2>Events</h2>
           <p id="event-state" class="muted" role="status"></p>
@@ -221,7 +222,7 @@
           <div id="folder-tools">
             <button id="upload" class="primary">Hochladen</button>
             <input id="upload-file" type="file" multiple hidden>
-            <button id="world-upload">Eigene Welt hochladen</button>
+            <button id="world-upload" data-right="reset">Eigene Welt hochladen</button>
             <input id="world-folder" type="file" webkitdirectory hidden>
             <form id="folder-form" class="command">
               <input name="name" placeholder="Neuer Ordner" aria-label="Name für einen neuen Ordner" autocomplete="off" maxlength="100" required>
@@ -253,7 +254,7 @@
       <section class="room" data-area="backups">
         <div class="head">
           <h2>Backups</h2>
-          <button id="backup" disabled>Backup jetzt</button>
+          <button id="backup" data-right="backup" disabled>Backup jetzt</button>
         </div>
         <div id="backup-working" class="working" hidden></div>
         <p id="last-backup"></p>
@@ -261,7 +262,7 @@
         <p id="no-backups" class="empty" hidden>Noch kein Backup. Mit „Backup jetzt“ legst du das erste an.</p>
       </section>
 
-      <section class="room" data-area="reset">
+      <section class="room" data-area="reset" data-right="reset">
         <div class="head"><h2>Zurücksetzen</h2></div>
         <p class="muted">Vorher wird immer ein Backup gemacht. Der Server geht dabei kurz aus.</p>
         <div id="resets">
@@ -296,15 +297,17 @@
         <p id="settings-result" class="muted result" role="status"></p>
       </section>
 
-      <section class="room" data-area="guest">
-        <div class="head"><h2>Gast</h2></div>
-        <p class="muted">Gäste melden sich mit einem eigenen Passwort an. Sie sehen Status, Spieler, Bestenliste und Karte und können den Server starten, stoppen und neu starten. Mehr nicht.</p>
-        <form id="guest-form" class="command">
-          <input name="password" aria-label="Passwort für Gäste" placeholder="Passwort für Gäste" minlength="12" title="Mindestens 12 Zeichen" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-          <button>Speichern</button>
+      <section class="room" data-area="accounts" data-right="">
+        <div class="head"><h2>Konten</h2></div>
+        <p class="muted">Gib Freunden ein eigenes Konto und entscheide bei jedem, was es darf. Änderungen gelten sofort. Status, Spielerliste und Bestenliste sieht jedes Konto.</p>
+        <div id="accounts"></div>
+        <form id="account-form">
+          <h3>Neues Konto</h3>
+          <input name="name" aria-label="Name" placeholder="Name" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <input name="password" aria-label="Passwort" placeholder="Passwort, mindestens 12 Zeichen" minlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <button class="primary">Konto anlegen</button>
         </form>
-        <div class="actions"><button id="guest-end" class="danger" hidden>Zugang beenden</button></div>
-        <p id="guest-result" class="muted result" role="status"></p>
+        <p id="account-result" class="muted result" role="status"></p>
       </section>
 
       <section class="room" data-area="restart">

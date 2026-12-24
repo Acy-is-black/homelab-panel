@@ -16,6 +16,7 @@
       <h1 id="login-title">Anmelden</h1>
       <p id="login-hint" hidden>Lege dein Passwort fest (mindestens 12 Zeichen). Den Einmal-Code findest du in Portainer unter Containers → panel → Logs.</p>
       <label id="code-field" hidden>Einmal-Code <input name="code" autocomplete="one-time-code" spellcheck="false"></label>
+      <label id="name-field">Name <small>Mit dem Hauptpasswort leer lassen.</small><input name="name" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="20"></label>
       <label>Passwort <input name="password" type="password" required autocomplete="current-password"></label>
       <button id="login-button" class="go">Anmelden</button>
       <p id="login-error" class="bad" role="alert"></p>

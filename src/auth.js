@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { UserError } from './errors.js';
+import { RIGHTS } from './rights.js';
 
 const hashPassword = (password, salt) => promisify(scrypt)(password, Buffer.from(salt, 'hex'), 64, { N: 2 ** 16, r: 8, p: 1, maxmem: 2 ** 27 });
 const sha256 = (text) => createHash('sha256').update(text).digest();
@@ -11,11 +12,15 @@ const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const COOKIE = '__Host-session';
 const MAX_FAILURES = 5;
 const LOCK_MS = 60_000;
+const MAX_ACCOUNTS = 20;
+const sameName = (a) => (b) => a.toLowerCase() === b.name.toLowerCase();
 
 export function createAuth(dataDir) {
   mkdirSync(dataDir, { recursive: true });
   const file = join(dataDir, 'users.json');
   let users = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  // Bis zum 24.12.2026 gab es nur einen Gast ohne Namen.
+  if (users.guest) users = { admin: users.admin, accounts: [{ name: 'Gast', ...users.guest, rights: ['start', 'stop', 'map'] }] };
   const setupCode = randomBytes(6).toString('hex');
   // shortcut: Sitzungen nur im Speicher, nach einem Panel-Neustart neu anmelden. In eine Datei legen, falls das stört.
   const sessions = new Map();
@@ -35,13 +40,13 @@ export function createAuth(dataDir) {
     }
   }
 
-  function openSession(guest = false) {
-    // Ein Gast nimmt nur seinen eigenen Versuch zurück, sonst könnte er mit seiner Anmeldung die Sperre umgehen und dein Passwort durchprobieren.
-    failures = guest ? Math.max(0, failures - 1) : 0;
-    if (!guest) lockedUntil = 0;
+  function openSession(account) {
+    // Ein Konto nimmt nur seinen eigenen Versuch zurück, sonst könnte jemand mit seiner Anmeldung die Sperre umgehen und dein Passwort durchprobieren.
+    failures = account ? Math.max(0, failures - 1) : 0;
+    if (!account) lockedUntil = 0;
     for (const [key, { expires }] of sessions) if (expires < Date.now()) sessions.delete(key);
     const token = randomBytes(32).toString('hex');
-    sessions.set(token, { expires: Date.now() + SESSION_MS, guest });
+    sessions.set(token, { expires: Date.now() + SESSION_MS, account });
     return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_MS / 1000}`;
   }
 
@@ -59,14 +64,25 @@ export function createAuth(dataDir) {
 
   const matches = async ({ salt, hash }, password) => timingSafeEqual(await hashPassword(String(password), salt), Buffer.from(hash, 'hex'));
 
+  function closeSessions(name) {
+    for (const [key, { account }] of sessions) if (account === name) sessions.delete(key);
+  }
+
+  const accounts = () => users.accounts ?? [];
   const tokenOf = (req) => req.headers.cookie?.split('; ').find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
 
   return {
     setupCode,
     needsSetup,
-    isLoggedIn: (req) => (sessions.get(tokenOf(req))?.expires ?? 0) > Date.now(),
-    isGuest: (req) => sessions.get(tokenOf(req))?.guest === true,
-    guest: () => ({ enabled: Boolean(users.guest) }),
+    // null: nicht angemeldet. Ohne "name" ist es der Besitzer, der alles darf.
+    who(req) {
+      const session = sessions.get(tokenOf(req));
+      if (!(session?.expires > Date.now())) return null;
+      if (!session.account) return { owner: true };
+      const { name, rights } = accounts().find(({ name }) => name === session.account);
+      return { owner: false, name, rights };
+    },
+    accounts: () => accounts().map(({ name, rights }) => ({ name, rights })),
 
     async setup({ code, password }) {
       if (!needsSetup()) throw new UserError(409, 'Das Panel ist schon eingerichtet.');
@@ -78,23 +94,38 @@ export function createAuth(dataDir) {
       return openSession();
     },
 
-    async login({ password }) {
+    async login({ name = '', password }) {
       if (needsSetup()) throw new UserError(409, 'Das Panel ist noch nicht eingerichtet.');
       countAttempt();
-      if (await matches(users.admin, password)) return openSession();
-      const { guest } = users;
-      // Der Zugang kann während der Prüfung beendet worden sein.
-      if (guest && await matches(guest, password) && guest === users.guest) return openSession(true);
-      throw new UserError(401, 'Das Passwort stimmt nicht.');
+      const typed = String(name).trim(), account = accounts().find(sameName(typed));
+      // Auch bei unbekanntem Namen rechnen, sonst verrät die Dauer, welche Konten es gibt.
+      const right = await matches(account ?? users.admin, password);
+      if (right && !typed) return openSession();
+      // Das Konto kann während der Prüfung gelöscht worden sein.
+      if (right && account && accounts().some(({ hash }) => hash === account.hash)) return openSession(account.name);
+      throw new UserError(401, 'Name oder Passwort stimmt nicht.');
     },
 
-    // password: null beendet den Gast-Zugang. Wer als Gast angemeldet ist, fliegt in beiden Fällen raus.
-    async setGuest({ password }) {
-      const guest = password === null ? undefined : await newUser(password);
-      if (guest && await matches(users.admin, password)) throw new UserError(400, 'Nimm für Gäste ein anderes Passwort als dein eigenes.');
-      save({ admin: users.admin, guest });
-      for (const [key, session] of sessions) if (session.guest) sessions.delete(key);
-      return { enabled: Boolean(guest) };
+    // Legt ein Konto an oder ändert es. Ohne "password" bleibt das alte, ohne "rights" bleiben die alten Rechte.
+    async saveAccount({ name, password, rights, create }) {
+      if (typeof name !== 'string' || !/^[\p{L}\d][\p{L}\d ._-]{0,19}$/u.test(name.trim())) throw new UserError(400, 'Der Name braucht 1 bis 20 Buchstaben oder Zahlen.');
+      const known = RIGHTS.map(({ id }) => id);
+      if (rights !== undefined && !(Array.isArray(rights) && rights.every((id) => known.includes(id)))) throw new UserError(400, 'Dieses Recht gibt es nicht.');
+      const secret = create || password !== undefined ? await newUser(password) : {};
+      if (secret.hash && await matches(users.admin, password)) throw new UserError(400, 'Nimm ein anderes Passwort als dein eigenes.');
+      const old = accounts().find(sameName(name.trim()));
+      if (create && old) throw new UserError(409, 'Diesen Namen gibt es schon.');
+      if (!create && !old) throw new UserError(404, 'Dieses Konto gibt es nicht mehr.');
+      if (create && accounts().length >= MAX_ACCOUNTS) throw new UserError(409, `Mehr als ${MAX_ACCOUNTS} Konten gehen nicht.`);
+      const next = { name: name.trim(), rights: [], ...old, ...secret, ...(rights && { rights: known.filter((id) => rights.includes(id)) }) };
+      save({ admin: users.admin, accounts: old ? accounts().map((entry) => entry === old ? next : entry) : [...accounts(), next] });
+      if (secret.hash) closeSessions(next.name);
+      return next.name;
+    },
+
+    removeAccount(name) {
+      save({ admin: users.admin, accounts: accounts().filter((entry) => entry.name !== name) });
+      closeSessions(name);
     },
 
     logout(req) {

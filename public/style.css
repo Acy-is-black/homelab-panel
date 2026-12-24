@@ -15,7 +15,7 @@
   font: 16px/1.5 system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
+[hidden], .denied { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 body { margin: 0; background: #1c120b; color: var(--text); }
 h1, h2, p, ul { margin: 0; padding: 0; }
@@ -60,6 +60,10 @@ fieldset:disabled .switch { opacity: .45; cursor: default; }
 .fold summary { display: flex; list-style: none; align-items: center; min-height: 48px; padding: 0 1rem; font-weight: 600; cursor: pointer; }
 .fold summary:focus-visible { outline-offset: -3px; }
 .fold > div { padding: 0 1rem .75rem; }
+#account-form { display: grid; gap: .6rem; margin-top: 1.1rem; }
+#accounts .actions { margin: .5rem 0; }
+#accounts summary small { margin-left: .75rem; color: var(--muted); font-weight: 400; }
+.login small { color: var(--muted); font-weight: 400; }
 .field { display: grid; gap: .35rem; margin-top: 1rem; font-weight: 600; }
 ::placeholder { color: #a3968a; opacity: 1; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; }
@@ -113,7 +117,7 @@ main[data-tab=console] .room:not([data-area=console], [data-area=load]),
 main[data-tab=logs] .room:not([data-area=logs]),
 main[data-tab=files] .room:not([data-area=files]),
 main[data-tab=backups] .room:not([data-area=backups], [data-area=reset]),
-main[data-tab=settings] .room:not([data-area=settings], [data-area=guest], [data-area=restart]) { display: none; }
+main[data-tab=settings] .room:not([data-area=settings], [data-area=accounts], [data-area=restart]) { display: none; }
 .room { scroll-margin-top: 5rem; }
 
 .sign { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem; margin-top: -1.25rem; padding: 1.1rem 1.5rem 1.35rem; background: #4a311d; box-shadow: inset 0 4px 0 #7d5836, inset 0 -8px 0 #2b1b0f; }

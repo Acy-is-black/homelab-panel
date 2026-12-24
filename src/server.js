@@ -5,6 +5,7 @@ import { createAuth } from './auth.js';
 import { UserError } from './errors.js';
 import { createHome } from './modules/home.js';
 import { createMinecraft } from './modules/minecraft.js';
+import { RIGHTS, allowed } from './rights.js';
 
 const asset = (file, type) => ({ type, body: readFileSync(new URL(`../public/${file}`, import.meta.url)) });
 const assets = {
@@ -23,9 +24,6 @@ const assets = {
   '/icon.svg': asset('icon.svg', 'image/svg+xml'),
 };
 
-// Mehr darf ein Gast nicht. Neue Routen sind damit von selbst gesperrt.
-const GUEST = ['GET status', 'GET map', 'GET stats', 'STREAM tile', 'POST action', 'POST cancel'];
-
 async function readJson(req) {
   // Andere Webseiten dürfen diesen Typ nicht ungefragt schicken, das schützt vor fremd ausgelösten Aktionen (CSRF).
   if (!req.headers['content-type']?.startsWith('application/json')) throw new UserError(415, 'JSON erwartet.');
@@ -43,6 +41,16 @@ async function readJson(req) {
 // modules: { name: { 'GET x': fn, 'POST y': fn(body), 'STREAM z': fn(req, res), 'UPLOAD z': fn(req) } } → /api/<name>/x
 export function createPanel({ dataDir, modules }) {
   const auth = createAuth(dataDir);
+  // Offene Datenströme je Konto, damit sie enden, sobald sich die Rechte ändern.
+  const open = new Map();
+
+  const accounts = () => ({ rights: RIGHTS.map(({ id, label, hint, danger }) => ({ id, label, hint, danger })), accounts: auth.accounts() });
+  async function changeAccount({ remove, ...change }) {
+    const name = remove ?? await auth.saveAccount(change);
+    if (remove !== undefined) auth.removeAccount(remove);
+    for (const [res, account] of open) if (account === name) res.destroy();
+    return accounts();
+  }
 
   async function handle(req, res) {
     const { pathname } = new URL(req.url, 'http://panel');
@@ -56,36 +64,46 @@ export function createPanel({ dataDir, modules }) {
       return res.end(assets[pathname].body);
     }
     switch (`${req.method} ${pathname}`) {
-      case 'GET /api/session': return send({ needsSetup: auth.needsSetup(), loggedIn: auth.isLoggedIn(req), guest: auth.isGuest(req) });
+      case 'GET /api/session': {
+        const who = auth.who(req);
+        return send({ needsSetup: auth.needsSetup(), loggedIn: Boolean(who), name: who?.name, rights: who?.rights });
+      }
       case 'POST /api/setup': return send({ ok: true }, await auth.setup(await readJson(req)));
       case 'POST /api/login': return send({ ok: true }, await auth.login(await readJson(req)));
       case 'POST /api/logout': return send({ ok: true }, auth.logout(req));
     }
 
-    if (!auth.isLoggedIn(req)) throw new UserError(401, 'Bitte anmelden.');
-    const guest = auth.isGuest(req);
-    if (!guest && pathname === '/api/guest') {
-      if (req.method === 'GET') return send(auth.guest());
-      if (req.method === 'POST') return send(await auth.setGuest(await readJson(req)));
+    const who = auth.who(req);
+    if (!who) throw new UserError(401, 'Bitte anmelden.');
+    if (who.owner && pathname === '/api/accounts') {
+      if (req.method === 'GET') return send(accounts());
+      if (req.method === 'POST') return send(await changeAccount(await readJson(req)));
     }
     const [, , name, route] = pathname.split('/');
     const module = Object.hasOwn(modules, name) ? modules[name] : {};
-    const own = (key) => {
-      if (!Object.hasOwn(module, key)) return;
-      if (guest && !(name === 'minecraft' && GUEST.includes(key))) throw new UserError(403, 'Das dürfen Gäste nicht.');
-      return module[key];
+    const own = (key) => Object.hasOwn(module, key) && module[key];
+    const may = (key, body) => {
+      if (!who.owner && !(name === 'minecraft' && allowed(who.rights, key, body))) throw new UserError(403, 'Dafür hat dein Konto kein Recht.');
     };
     const stream = req.method === 'GET' && own(`STREAM ${route}`);
-    if (stream) return stream(req, res);
+    if (stream) {
+      may(`STREAM ${route}`);
+      open.set(res, who.name);
+      res.on('close', () => open.delete(res));
+      return stream(req, res);
+    }
     const upload = req.method === 'POST' && own(`UPLOAD ${route}`);
     if (upload) {
+      may(`UPLOAD ${route}`);
       // Wie bei readJson: Diesen Typ dürfen andere Webseiten nicht ungefragt schicken (CSRF).
       if (req.headers['content-type'] !== 'application/octet-stream') throw new UserError(415, 'Datei erwartet.');
       return send(await upload(req));
     }
     const handler = own(`${req.method} ${route}`);
     if (!handler) throw new UserError(404, 'Nicht gefunden.');
-    send(await handler(req.method === 'POST' ? await readJson(req) : undefined));
+    const body = req.method === 'POST' ? await readJson(req) : undefined;
+    may(`${req.method} ${route}`, body);
+    send(await handler(body));
   }
 
   const server = createServer((req, res) => {
