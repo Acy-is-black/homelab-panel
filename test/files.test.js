@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -115,8 +115,11 @@ test('Dateien: speichern, anlegen, umbenennen, löschen', async () => {
   await refused(files.rename({ path: 'neu.txt', name: 'ops.json' }));
   await files.rename({ path: 'neu.txt', name: 'alt.txt' });
   await save('ordner/x', 'x');
-  await refused(files.remove({ path: 'ordner' }));
-  await files.remove({ path: 'ordner/x' });
+  await save('ordner/Mod.txt', 'x');
+  writeFileSync(at('ordner', 'mod.jar'), 'x');
+  await refused(files.remove({ path: 'ordner' }), 'geschützte Datei im Ordner');
+  assert.ok(existsSync(at('ordner', 'x')));
+  rmSync(at('ordner', 'mod.jar'));
   await files.remove({ path: 'ordner' });
   await files.remove({ path: 'alt.txt' });
   assert.ok(!existsSync(at('ordner')) && !existsSync(at('alt.txt')));

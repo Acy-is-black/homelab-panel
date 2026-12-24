@@ -1,13 +1,13 @@
 // Reiter „Dateien“: Ordner und Dateien des Minecraft-Servers. Alles bleibt im Datenordner, Verknüpfungen werden nie verfolgt.
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 import { UserError } from './errors.js';
-import { freeSpace, needSpace, UPLOAD } from './worlds.js';
+import { freeSpace, needSpace } from './worlds.js';
 
 export const MAX_TEXT = 2 ** 20;
 export const MAX_UPLOAD = 100 * 2 ** 20;
@@ -19,7 +19,6 @@ const PROPERTIES = 'server.properties';
 
 const REFUSED = {
   ENOSPC: 'Der Speicher auf dem Server ist voll.',
-  ENOTEMPTY: 'Der Ordner ist nicht leer.',
   EEXIST: 'Den Namen gibt es hier schon.',
   ENAMETOOLONG: 'Der Name ist zu lang.',
   ENOENT: 'Das gibt es nicht mehr.',
@@ -112,9 +111,8 @@ export function createFiles({ dataDir, secret, level, stopped, idle, free = free
     idle();
   }
 
-  // Ordner in der Welt gehen samt Inhalt weg, alle anderen nur leer. Die ganze Welt löscht ein Reset, der vorher sichert.
+  // Die ganze Welt löscht ein Reset, der vorher sichert.
   const isWorld = async ([top]) => ['world', (await level())?.split('/')[0].toLowerCase()].includes(top?.toLowerCase());
-  const withContent = async (names) => names[0] === UPLOAD || (names.length > 1 && await isWorld(names));
 
   async function small({ target, info }) {
     const text = info.isFile() && info.size <= MAX_TEXT ? toText(await readFile(target)) : null;
@@ -130,7 +128,7 @@ export function createFiles({ dataDir, secret, level, stopped, idle, free = free
           const about = await lstat(join(target, entry.name)).catch(() => null);
           return about && { name: entry.name, folder: entry.isDirectory(), size: about.size, time: about.mtimeMs, locked: Boolean(lockedBy([...names, entry.name])) };
         }));
-        return { entries: entries.filter(Boolean).sort((a, b) => b.folder - a.folder || a.name.localeCompare(b.name)), locked, withContent: await withContent(names), free: await free(target) };
+        return { entries: entries.filter(Boolean).sort((a, b) => b.folder - a.folder || a.name.localeCompare(b.name)), locked, free: await free(target) };
       }
       const { text, hasSecret } = await small(found);
       return {
@@ -224,8 +222,11 @@ export function createFiles({ dataDir, secret, level, stopped, idle, free = free
       const { names, target, info } = await existing(path);
       await needFree(names);
       if (names.length === 1 && info.isDirectory() && await isWorld(names)) throw new UserError(409, 'Die ganze Welt löschst du unter „Zurücksetzen“ mit „Neue Welt“.');
-      const recursive = await withContent(names);
-      await change(() => info.isDirectory() && !recursive ? rmdir(target) : rm(target, { recursive }));
+      if (info.isDirectory()) {
+        const lockedBy = await guard();
+        if ((await readdir(target, { recursive: true })).some((path) => lockedBy([...names, ...path.split(sep)]))) throw new UserError(409, 'In diesem Ordner liegen geschützte Dateien.');
+      }
+      await change(() => rm(target, { recursive: true }));
       return { ok: true };
     },
   };

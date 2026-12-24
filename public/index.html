@@ -227,6 +227,7 @@
               <input name="name" placeholder="Neuer Ordner" aria-label="Name für einen neuen Ordner" autocomplete="off" maxlength="100" required>
               <button>Anlegen</button>
             </form>
+            <button id="remove-all" class="danger">Alles löschen</button>
           </div>
           <ul id="entries"></ul>
         </div>
@@ -238,13 +239,12 @@
           </div>
         </form>
         <details id="entry-tools" class="fold">
-          <summary>Umbenennen oder löschen</summary>
+          <summary>Umbenennen</summary>
           <div>
             <form id="rename-form" class="command">
               <input name="name" aria-label="Neuer Name" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" required>
               <button>Umbenennen</button>
             </form>
-            <button id="entry-remove" class="danger">Löschen</button>
           </div>
         </details>
         <p id="files-result" class="muted result" role="status"></p>

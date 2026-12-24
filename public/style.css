@@ -312,12 +312,13 @@ main[data-tab=settings] .room:not([data-area=settings], [data-area=restart]) { d
 #folder-tools { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
 #folder-tools .command { flex: 1 1 16rem; margin: 0; }
 #entries { display: grid; gap: .35rem; list-style: none; }
-#entries button { display: flex; align-items: center; gap: .85rem; width: 100%; min-height: 52px; text-align: left; white-space: normal; }
+#entries li { display: flex; gap: .35rem; }
+#entries .danger { flex: none; padding-inline: .8rem; }
+#entries button:not(.danger) { display: flex; flex: 1; min-width: 0; align-items: center; gap: .85rem; min-height: 52px; text-align: left; white-space: normal; }
 #entries canvas { flex: none; width: 24px; height: 24px; }
 #entries b { min-width: 0; overflow-wrap: anywhere; }
 #entries small { margin-left: auto; color: #d3c6b3; font-weight: 400; text-align: right; }
 textarea { display: block; height: max(20rem, 100dvh - 24rem); margin: 1rem 0; padding: .9rem 1rem; resize: vertical; background: var(--well); box-shadow: inset 0 0 0 2px var(--line); font: .9rem/1.6 ui-monospace, Consolas, monospace; scrollbar-color: #66564a transparent; }
-#entry-remove { margin-top: .75rem; }
 
 /* Backups */
 [data-area=backups] .working { position: static; margin-bottom: 1rem; }
@@ -404,7 +405,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
   #log-old { flex: 1 1 10rem; }
   [data-area=logs] .command { flex-wrap: wrap; }
   [data-area=logs] .command select { flex: 1 0 100%; }
-  #entries button { display: grid; grid-template-columns: 24px 1fr; gap: 0 .85rem; padding-block: .4rem .6rem; line-height: 1.35; }
+  #entries button:not(.danger) { display: grid; grid-template-columns: 24px 1fr; gap: 0 .85rem; padding-block: .4rem .6rem; line-height: 1.35; }
   #entries canvas { grid-row: span 2; }
   #entries small { margin: 0; text-align: left; }
   textarea { height: 55dvh; font-size: 1rem; }

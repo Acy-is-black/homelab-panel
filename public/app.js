@@ -1115,16 +1115,24 @@ function renderEntry() {
   $('folder').hidden = !entries;
   $('folder-tools').hidden = Boolean(locked);
   $('world-upload').hidden = Boolean(here);
+  $('remove-all').hidden = !entries?.some(removable);
   $('editor').hidden = Boolean(entries);
   $('entry-tools').hidden = !here || Boolean(locked);
   $('entry-tools').open = false;
   $('rename-form').elements.name.value = names.at(-1) ?? '';
   if (entries) {
-    $('entries').replaceChildren(...entries.map(({ name, folder, size, time }) => {
+    $('entries').replaceChildren(...entries.map((item) => {
+      const { name, folder, size, time, locked: fixed } = item;
       const row = element('li', ''), button = element('button', '');
       button.append(iconCanvas(folder ? 'files' : 'logs'), element('b', name), element('small', folder ? 'Ordner' : `${size < 1024 ? `${size} Byte` : size < 2 ** 20 ? `${Math.ceil(size / 1024)} KB` : megabytes(size)}, ${new Date(time).toLocaleDateString('de-DE')}`));
       button.addEventListener('click', () => openPath(inside(here, name)));
       row.append(button);
+      if (!fixed || (!here && (name === 'world' || name.startsWith('vorher-')))) {
+        const remove = element('button', 'Löschen', 'danger');
+        remove.setAttribute('aria-label', `„${name}“ löschen`);
+        remove.addEventListener('click', () => removeEntry(item));
+        row.append(remove);
+      }
       return row;
     }));
     if (!entries.length) $('entries').append(element('li', 'Dieser Ordner ist leer.', 'empty'));
@@ -1225,17 +1233,28 @@ $('rename-form').addEventListener('submit', async (event) => {
   const name = event.target.elements.name.value.trim();
   if (await leaveFile()) changeEntry('rename', { path: here, name }, inside(parent(here), name), 'Umbenannt.');
 });
-$('entry-remove').addEventListener('click', async () => {
-  const name = here.split('/').at(-1);
-  if (here === 'world') {
-    if (await reset('Welt löschen?', 'Die ganze Welt mit allen Bauten und Inventaren kommt weg. Eine Kopie bleibt unter „Zurücksetzen“ bei „Alte Welten“ liegen, bis du sie dort löschst. Beim nächsten Start entsteht eine neue Welt.', 'Löschen', { kind: 'world', remove: true })) {
-      here = '';
-      openPath('', 'Die Welt wird gesichert und dann gelöscht. Oben siehst du den Stand.');
-    }
+// Die Welt und die alten Kopien räumt das Panel selbst weg, alles andere geht direkt.
+async function removeEntry({ name, folder }) {
+  const path = inside(here, name);
+  if (path === 'world') {
+    const off = status.state === 'offline';
+    if (await reset('Welt löschen?', `Die ganze Welt mit allen Bauten und Inventaren kommt weg. Eine Kopie bleibt unter „Backups“ bei „Alte Welten“. ${off ? 'Der Server bleibt aus.' : 'Danach startet der Server mit einer neuen Welt.'}`, off ? 'Löschen' : 'Neue Welt', { kind: 'world', remove: off })) $('files-result').textContent = 'Die Welt wird gesichert und dann gelöscht. Oben siehst du den Stand.';
     return;
   }
-  const text = entry.withContent ? 'Der Ordner und alles darin sind dann weg. Zurück kommt das nur aus einem Backup.' : entry.entries ? 'Das geht nur, wenn der Ordner leer ist.' : 'Die Datei ist dann weg. Zurück kommt sie nur aus einem Backup.';
-  if (await confirmAction(`„${name}“ löschen?`, text, 'Löschen', undefined, entry.withContent ? 'Löschen' : undefined)) changeEntry('remove', { path: here }, parent(here), `„${name}“ ist gelöscht.`);
+  const old = !here && name.startsWith('vorher-');
+  if (!await confirmAction(`„${name}“ löschen?`, old ? 'Diese alte Kopie der Welt wird endgültig gelöscht. Die jetzige Welt und die Backups bleiben.' : `${folder ? 'Der Ordner und alles darin sind' : 'Die Datei ist'} dann weg. Zurück kommt das nur aus einem Backup.`, 'Löschen')) return;
+  await changeEntry(...(old ? ['old', { name, confirm: 'Löschen' }] : ['remove', { path }]), here, `„${name}“ ist gelöscht.`);
+  if (old) loadResets();
+}
+const removable = ({ name, locked }) => !locked && inside(here, name) !== 'world';
+$('remove-all').addEventListener('click', async () => {
+  const folder = here, names = entry.entries.filter(removable).map(({ name }) => name), failed = [];
+  const warning = folder ? '' : ' Darunter sind auch die Einstellungen, die Whitelist und die Ops. Die Welt, alte Kopien und Programmdateien bleiben.';
+  if (!await confirmAction('Alles hier löschen?', `Weg ist dann: ${names.join(', ')}.${warning} Zurück kommt das nur aus einem Backup.`, 'Alles löschen', undefined, 'Löschen')) return;
+  $('remove-all').disabled = true;
+  for (const name of names) await api('minecraft/remove', { path: inside(folder, name) }).catch((err) => failed.push(`${name}: ${err.message}`));
+  $('remove-all').disabled = false;
+  openPath(folder, [`${names.length - failed.length} von ${names.length} gelöscht.`, ...failed].join(' '));
 });
 
 function addChat(event) {
