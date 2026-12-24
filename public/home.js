@@ -366,7 +366,8 @@ while (!session) {
   }
 }
 needsSetup = session.needsSetup;
-if (session.loggedIn) {
+if (session.guest) location.replace('/minecraft');
+else if (session.loggedIn) {
   $('home').hidden = false;
   poll();
 } else showLogin();

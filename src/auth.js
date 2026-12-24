@@ -35,44 +35,66 @@ export function createAuth(dataDir) {
     }
   }
 
-  function openSession() {
-    failures = 0;
-    lockedUntil = 0;
-    for (const [key, expires] of sessions) if (expires < Date.now()) sessions.delete(key);
+  function openSession(guest = false) {
+    // Ein Gast nimmt nur seinen eigenen Versuch zurück, sonst könnte er mit seiner Anmeldung die Sperre umgehen und dein Passwort durchprobieren.
+    failures = guest ? Math.max(0, failures - 1) : 0;
+    if (!guest) lockedUntil = 0;
+    for (const [key, { expires }] of sessions) if (expires < Date.now()) sessions.delete(key);
     const token = randomBytes(32).toString('hex');
-    sessions.set(token, Date.now() + SESSION_MS);
+    sessions.set(token, { expires: Date.now() + SESSION_MS, guest });
     return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_MS / 1000}`;
   }
+
+  function save(next) {
+    writeFileSync(`${file}.tmp`, JSON.stringify(next), { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
+    users = next;
+  }
+
+  async function newUser(password) {
+    if (typeof password !== 'string' || password.length < 12) throw new UserError(400, 'Das Passwort braucht mindestens 12 Zeichen.');
+    const salt = randomBytes(16).toString('hex');
+    return { salt, hash: (await hashPassword(password, salt)).toString('hex') };
+  }
+
+  const matches = async ({ salt, hash }, password) => timingSafeEqual(await hashPassword(String(password), salt), Buffer.from(hash, 'hex'));
 
   const tokenOf = (req) => req.headers.cookie?.split('; ').find((c) => c.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
 
   return {
     setupCode,
     needsSetup,
-    isLoggedIn: (req) => (sessions.get(tokenOf(req)) ?? 0) > Date.now(),
+    isLoggedIn: (req) => (sessions.get(tokenOf(req))?.expires ?? 0) > Date.now(),
+    isGuest: (req) => sessions.get(tokenOf(req))?.guest === true,
+    guest: () => ({ enabled: Boolean(users.guest) }),
 
     async setup({ code, password }) {
       if (!needsSetup()) throw new UserError(409, 'Das Panel ist schon eingerichtet.');
       countAttempt();
       if (!timingSafeEqual(sha256(String(code).trim()), sha256(setupCode))) throw new UserError(401, 'Der Einmal-Code stimmt nicht.');
-      if (typeof password !== 'string' || password.length < 12) throw new UserError(400, 'Das Passwort braucht mindestens 12 Zeichen.');
-      const salt = randomBytes(16).toString('hex');
-      const hash = (await hashPassword(password, salt)).toString('hex');
+      const admin = await newUser(password);
       if (!needsSetup()) throw new UserError(409, 'Das Panel ist schon eingerichtet.');
-      const next = { admin: { salt, hash } };
-      writeFileSync(`${file}.tmp`, JSON.stringify(next), { mode: 0o600 });
-      renameSync(`${file}.tmp`, file);
-      users = next;
+      save({ admin });
       return openSession();
     },
 
     async login({ password }) {
       if (needsSetup()) throw new UserError(409, 'Das Panel ist noch nicht eingerichtet.');
       countAttempt();
-      const { salt, hash } = users.admin;
-      const given = await hashPassword(String(password), salt);
-      if (!timingSafeEqual(given, Buffer.from(hash, 'hex'))) throw new UserError(401, 'Das Passwort stimmt nicht.');
-      return openSession();
+      if (await matches(users.admin, password)) return openSession();
+      const { guest } = users;
+      // Der Zugang kann während der Prüfung beendet worden sein.
+      if (guest && await matches(guest, password) && guest === users.guest) return openSession(true);
+      throw new UserError(401, 'Das Passwort stimmt nicht.');
+    },
+
+    // password: null beendet den Gast-Zugang. Wer als Gast angemeldet ist, fliegt in beiden Fällen raus.
+    async setGuest({ password }) {
+      const guest = password === null ? undefined : await newUser(password);
+      if (guest && await matches(users.admin, password)) throw new UserError(400, 'Nimm für Gäste ein anderes Passwort als dein eigenes.');
+      save({ admin: users.admin, guest });
+      for (const [key, session] of sessions) if (session.guest) sessions.delete(key);
+      return { enabled: Boolean(guest) };
     },
 
     logout(req) {

@@ -80,6 +80,8 @@ Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 - **Welt löschen**: im Reiter „Dateien“ bei `world` auf „Löschen“. Das Panel macht vorher ein Backup und hebt eine Kopie auf. War der Server gestoppt, bleibt er aus. Einzelne Dateien in der Welt lassen sich nur bei gestopptem Server löschen, ohne Backup davor.
 - **Geschützte Dateien**: Die Welt (solange der Server läuft), Programmdateien (`.jar`) und die Sicherungen des Panels lassen sich ansehen und herunterladen, aber nicht ändern. Passwörter sind überall verdeckt, auch beim Herunterladen, und bleiben beim Speichern von `server.properties` erhalten.
 
+- **Gast-Zugang**: unter Minecraft → Einstellungen → „Gast“ ein eigenes Passwort für Gäste festlegen. Sie sehen Status, Spieler, Bestenliste und Karte und können den Server starten, stoppen und neu starten. „Zugang beenden“ oder ein neues Passwort meldet alle Gäste sofort ab.
+
 ## Passwort vergessen
 Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
 1. **Stacks → panel → Stop this stack**, danach unter **Containers** den Container `panel` entfernen
@@ -88,10 +90,10 @@ Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
 
 ## Sicherheit
 - Der Socket-Proxy erlaubt nur die Liste aller Container, Start/Stopp/Neustart und bei `minecraft` auch Status und Logs. Löschen, Anlegen und Befehle ausführen geht nicht. Das wird bei jedem Build geprüft.
-- Wer sich im Panel anmelden kann, kann alle verbundenen Dienste bedienen. Die Zugangsdaten für AdGuard Home und Nginx Proxy Manager stehen nur als Umgebungsvariablen im Stack und kommen nie in den Browser.
-- Das Passwort liegt nur als scrypt-Hash im Volume. Nach 5 Fehlversuchen ist die Anmeldung eine Minute gesperrt.
-- Das Panel darf in den Ordner `data` schreiben, sonst nirgends auf dem Host. Der Reiter „Dateien“ kommt aus diesem Ordner nicht heraus und folgt keinen Verknüpfungen. Wer das Panel-Passwort kennt, kann dort aber Dateien ändern, löschen und hochladen. Beim Auspacken landet nur der Ordner `world`, Archive mit Pfaden nach außen oder Verknüpfungen in der Welt lehnt es ab.
-- RCON bleibt im Docker-Netz. Wer sich anmelden kann, kann in der Konsole alles, was ein Operator kann.
+- Wer das Hauptpasswort kennt, kann alle verbundenen Dienste bedienen. Gäste erreichen nur eine feste Liste (`GUEST` in `src/server.js`), der Server prüft das bei jeder Anfrage. Die Zugangsdaten für AdGuard Home und Nginx Proxy Manager stehen nur als Umgebungsvariablen im Stack und kommen nie in den Browser.
+- Die Passwörter liegen nur als scrypt-Hash im Volume. Nach 5 Fehlversuchen ist die Anmeldung eine Minute gesperrt.
+- Das Panel darf in den Ordner `data` schreiben, sonst nirgends auf dem Host. Der Reiter „Dateien“ kommt aus diesem Ordner nicht heraus und folgt keinen Verknüpfungen. Wer das Hauptpasswort kennt, kann dort aber Dateien ändern, löschen und hochladen. Beim Auspacken landet nur der Ordner `world`, Archive mit Pfaden nach außen oder Verknüpfungen in der Welt lehnt es ab.
+- RCON bleibt im Docker-Netz. Wer das Hauptpasswort kennt, kann in der Konsole alles, was ein Operator kann.
 
 ## Entwickeln
 Node.js 24 oder neuer, keine weiteren Pakete.

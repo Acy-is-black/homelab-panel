@@ -296,6 +296,17 @@
         <p id="settings-result" class="muted result" role="status"></p>
       </section>
 
+      <section class="room" data-area="guest">
+        <div class="head"><h2>Gast</h2></div>
+        <p class="muted">Gäste melden sich mit einem eigenen Passwort an. Sie sehen Status, Spieler, Bestenliste und Karte und können den Server starten, stoppen und neu starten. Mehr nicht.</p>
+        <form id="guest-form" class="command">
+          <input name="password" aria-label="Passwort für Gäste" placeholder="Passwort für Gäste" minlength="12" title="Mindestens 12 Zeichen" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <button>Speichern</button>
+        </form>
+        <div class="actions"><button id="guest-end" class="danger" hidden>Zugang beenden</button></div>
+        <p id="guest-result" class="muted result" role="status"></p>
+      </section>
+
       <section class="room" data-area="restart">
         <div class="head"><h2>Neustart</h2></div>
         <form id="schedule-form">

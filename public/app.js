@@ -43,6 +43,7 @@ const PLAYER_ACTIONS = {
 };
 
 let needsSetup = false;
+let guest = false;
 let pollTimer;
 let logSource;
 let status;
@@ -85,8 +86,13 @@ function showPanel() {
   $('panel').hidden = false;
   scene({ word: 'MOMENT', busy: true, form: null });
   poll();
+  if (guest) {
+    for (const node of document.querySelectorAll('header a, nav button:not([data-show=players], [data-show=map]), #player-form')) node.hidden = true;
+    return;
+  }
   openLog();
   loadCatalog();
+  loadGuest();
 }
 
 $('login-form').addEventListener('submit', async (event) => {
@@ -159,7 +165,7 @@ function render() {
   $('uptime').textContent = startedAt && !busy ? `seit ${duration(startedAt)}` : '';
   $('motd').textContent = game ? [game.motd, `Version ${game.version}`].filter(Boolean).join(' · ') : '';
 
-  $('count').textContent = game ? `${game.online} von ${game.max} online` : 'Verwalten geht, sobald der Server läuft.';
+  $('count').textContent = game ? `${game.online} von ${game.max} online` : guest ? '' : 'Verwalten geht, sobald der Server läuft.';
   samples.push({ time: Date.now(), cpu: stats?.cpuPercent, ram: stats?.memory, ramLimit: stats?.memoryLimit });
   while (samples[0].time < Date.now() - HISTORY_MS) samples.shift();
   for (const draw of charts) draw();
@@ -176,7 +182,7 @@ function render() {
   for (const button of document.querySelectorAll('[data-command], #player-form button, #message-form button')) button.disabled = state !== 'online';
   $('world').disabled = state !== 'online';
   if (state !== 'online') worldAsked = 0;
-  else if (Date.now() - worldAsked > WORLD_MS) loadWorld();
+  else if (!guest && Date.now() - worldAsked > WORLD_MS) loadWorld();
   renderWorld();
   renderTick();
   renderEvents();
@@ -184,7 +190,7 @@ function render() {
   if (Date.now() - rankingAsked > RANKING_MS) loadRanking();
   for (const button of document.querySelectorAll('#settings-save, [data-reset], #reset-player button, #backups button, #old-worlds button')) button.disabled = !ready();
   // Nach jedem Start, Stopp oder Reset kann sich hier etwas geändert haben.
-  if (changed($('settings'), [state, busy])) { loadSettings(); loadResets(); if (entry?.entries) openPath(here, $('files-result').textContent); }
+  if (!guest && changed($('settings'), [state, busy])) { loadSettings(); loadResets(); if (entry?.entries) openPath(here, $('files-result').textContent); }
 }
 
 // Nichts läuft gerade, das sich mit einem Reset in die Quere käme.
@@ -284,16 +290,20 @@ function renderPlayers() {
   const names = [...new Set([...online, ...[...whitelist, ...ops, ...banned].sort((a, b) => a.localeCompare(b))])];
   $('no-players').hidden = names.length > 0;
   $('players').replaceChildren(...names.map((name) => {
-    const row = element('details', '', online.includes(name) ? '' : 'away');
+    const row = element(guest ? 'div' : 'details', '', `${guest ? 'row ' : ''}${online.includes(name) ? '' : 'away'}`);
     row.dataset.name = name;
     row.open = open.has(name);
-    const summary = element('summary', ''), who = element('div', '', 'who');
+    const summary = element(guest ? 'div' : 'summary', ''), who = element('div', '', 'who');
     who.append(element('b', name));
     who.append(online.includes(name) ? element('span', 'Online', 'online') : element('span', 'Nicht da'));
     if (ops.includes(name)) who.append(element('span', 'Op'));
     if (banned.includes(name)) who.append(element('span', 'Gesperrt', 'ban'));
     else if (!whitelist.includes(name)) who.append(element('span', 'Nicht auf der Whitelist'));
     summary.append(faceCanvas(name), who);
+    if (guest) {
+      row.append(summary);
+      return row;
+    }
     const actions = element('div', '', 'actions');
     const offered = [
       whitelist.includes(name) ? 'whitelist-remove' : 'whitelist-add',
@@ -567,6 +577,34 @@ $('schedule-form').addEventListener('submit', async (event) => {
 });
 $('schedule-form').enabled.addEventListener('change', () => $('schedule-form').requestSubmit());
 
+// Gast-Zugang
+function showGuest({ enabled }, text = enabled ? 'Der Gast-Zugang ist an.' : 'Der Gast-Zugang ist aus.') {
+  $('guest-end').hidden = !enabled;
+  $('guest-result').textContent = text;
+}
+async function loadGuest() {
+  try {
+    showGuest(await api('guest'));
+  } catch (err) {
+    $('guest-result').textContent = err.message;
+  }
+}
+async function changeGuest(password, text) {
+  try {
+    showGuest(await api('guest', { password }), text);
+    $('guest-form').reset();
+  } catch (err) {
+    $('guest-result').textContent = err.message;
+  }
+}
+$('guest-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  changeGuest(event.target.password.value, 'Gespeichert. Der Gast-Zugang ist an, bisherige Gäste müssen sich neu anmelden.');
+});
+$('guest-end').addEventListener('click', async () => {
+  if (await confirmAction('Gast-Zugang beenden?', 'Wer gerade als Gast angemeldet ist, fliegt sofort raus.', 'Beenden')) changeGuest(null);
+});
+
 function ruleRow({ id, label, hint, min, max }) {
   const row = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', label);
   input.dataset.rule = id;
@@ -648,7 +686,7 @@ for (const button of document.querySelectorAll('[data-set]')) {
 // Karte
 let mapData = { regions: {}, players: [], places: [], event: null };
 let selection = null;
-const map = createMapView($('map'), { onPick: (next) => { selection = next; renderSide(); } });
+const map = createMapView($('map'), { onPick: (next) => { if (guest && !next?.place) return; selection = next; renderSide(); } });
 
 async function loadMap() {
   // Verborgene Karte (anderer Reiter) nicht abfragen, außer beim ersten Mal wegen der Orte.
@@ -768,7 +806,9 @@ function renderSide() {
   back.addEventListener('click', () => { selection = null; renderSide(); });
   actions.append(back);
 
-  if (spot) {
+  if (guest && place) {
+    side.replaceChildren(element('p', place.name, 'title'), element('p', `${DIMENSIONS[place.dimension]}, X ${place.x}, Y ${place.y}, Z ${place.z}`, 'muted'), actions);
+  } else if (spot) {
     side.replaceChildren(element('p', `X ${spot.x}, Z ${spot.z}`, 'title'), saveForm(spot, result), bringForm(online, { action: 'spot', ...spot }, result), result, actions);
   } else if (place) {
     const remove = element('button', 'Ort löschen', 'danger');
@@ -787,7 +827,7 @@ function renderSide() {
     side.replaceChildren(
       element('p', 'Orte', 'title'),
       mapData.places.length ? placeList() : element('p', 'Noch keine Orte gespeichert.', 'muted'),
-      element('p', 'Tippe auf die Karte, um einen Ort zu speichern oder jemanden hinzubringen.', 'muted'),
+      guest ? '' : element('p', 'Tippe auf die Karte, um einen Ort zu speichern oder jemanden hinzubringen.', 'muted'),
     );
   }
 }
@@ -795,6 +835,7 @@ function renderSide() {
 // Fenster zum Steuern eines Spielers, für Abwesende nur mit dem Inventar
 let controlled;
 function openControl(name) {
+  if (guest) return;
   controlled = name;
   const others = status.players.filter((player) => player !== name);
   $('control-name').replaceChildren(faceCanvas(name), name);
@@ -1409,5 +1450,6 @@ while (!session) {
   }
 }
 needsSetup = session.needsSetup;
+guest = session.guest;
 if (session.loggedIn) showPanel();
 else showLogin();

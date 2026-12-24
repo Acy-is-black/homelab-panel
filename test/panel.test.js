@@ -482,6 +482,50 @@ test('falsches RCON-Passwort wird verständlich gemeldet', async () => {
   assert.match(s.problems[0], /RCON-Passwort stimmt nicht/);
 });
 
+test('Gast: nur ansehen, starten, stoppen und neu starten', async () => {
+  assert.deepEqual(await (await get('guest')).json(), { enabled: false });
+  assert.equal((await post('guest', { password: 'kurz' })).status, 400);
+  assert.equal((await post('guest', { password })).status, 400);
+  const guestPassword = 'ein-gast-passwort';
+  assert.deepEqual(await (await post('guest', { password: guestPassword })).json(), { enabled: true });
+  assert.ok(!readFileSync(join(dataDir, 'users.json'), 'utf8').includes(guestPassword));
+
+  const enter = async () => (await post('login', { password: guestPassword })).headers.get('set-cookie').split(';')[0];
+  const own = { cookie: await enter() };
+  const see = async (path) => { const res = await fetch(`${base}/api/${path}`, { headers: own }); await res.body?.cancel(); return res.status; };
+  assert.equal((await (await fetch(`${base}/api/session`, { headers: own })).json()).guest, true);
+  assert.equal((await (await get('session')).json()).guest, false);
+
+  // Jede Route des Moduls: Was nicht auf der Liste steht, muss gesperrt sein.
+  const allowed = ['GET status', 'GET map', 'GET stats', 'STREAM tile', 'POST action', 'POST cancel'];
+  const routes = Object.keys(createMinecraft({ ...fakes.config, rconPassword: 'geheim', stateDir: tmp() }));
+  assert.ok(routes.length > 25);
+  for (const route of routes.filter((key) => !allowed.includes(key))) {
+    const [kind, name] = route.split(' ');
+    const res = kind === 'GET' || kind === 'STREAM' ? await see(`minecraft/${name}`)
+      : (await fetch(`${base}/api/minecraft/${name}`, { method: 'POST', headers: { ...own, 'Content-Type': kind === 'UPLOAD' ? 'application/octet-stream' : 'application/json' }, body: '{}' })).status;
+    assert.equal(res, 403, route);
+  }
+  for (const name of ['status', 'map', 'stats']) assert.equal(await see(`minecraft/${name}`), 200, name);
+  assert.equal((await post('minecraft/action', { name: 'quatsch' }, own)).status, 400);
+  assert.equal((await post('minecraft/action', { name: 'restart' }, own)).status, 200);
+  await new Promise((r) => setTimeout(r, 200));
+  // Das eigene Passwort ändern oder den Zugang verlängern darf ein Gast nicht.
+  assert.equal(await see('guest'), 404);
+  assert.equal((await post('guest', { password: 'noch-ein-passwort' }, own)).status, 404);
+
+  // Die Gast-Anmeldung setzt die Sperre nicht zurück.
+  for (let i = 0; i < 3; i++) assert.equal((await post('login', { password: 'x' })).status, 401);
+  await enter();
+  assert.equal((await post('login', { password: 'x' })).status, 401);
+  assert.equal((await post('login', { password: 'x' })).status, 401);
+  assert.equal((await post('login', { password: guestPassword })).status, 429);
+
+  assert.deepEqual(await (await post('guest', { password: null })).json(), { enabled: false });
+  assert.equal(await see('minecraft/status'), 401);
+  assert.equal((await get('minecraft/status')).status, 200);
+});
+
 test('Abmelden beendet die Sitzung, Passwort gilt nach Neustart, Sperre nach 5 Versuchen', async () => {
   await post('logout', {});
   assert.equal((await get('minecraft/status')).status, 401);

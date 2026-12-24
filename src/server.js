@@ -23,6 +23,9 @@ const assets = {
   '/icon.svg': asset('icon.svg', 'image/svg+xml'),
 };
 
+// Mehr darf ein Gast nicht. Neue Routen sind damit von selbst gesperrt.
+const GUEST = ['GET status', 'GET map', 'GET stats', 'STREAM tile', 'POST action', 'POST cancel'];
+
 async function readJson(req) {
   // Andere Webseiten dürfen diesen Typ nicht ungefragt schicken, das schützt vor fremd ausgelösten Aktionen (CSRF).
   if (!req.headers['content-type']?.startsWith('application/json')) throw new UserError(415, 'JSON erwartet.');
@@ -53,16 +56,25 @@ export function createPanel({ dataDir, modules }) {
       return res.end(assets[pathname].body);
     }
     switch (`${req.method} ${pathname}`) {
-      case 'GET /api/session': return send({ needsSetup: auth.needsSetup(), loggedIn: auth.isLoggedIn(req) });
+      case 'GET /api/session': return send({ needsSetup: auth.needsSetup(), loggedIn: auth.isLoggedIn(req), guest: auth.isGuest(req) });
       case 'POST /api/setup': return send({ ok: true }, await auth.setup(await readJson(req)));
       case 'POST /api/login': return send({ ok: true }, await auth.login(await readJson(req)));
       case 'POST /api/logout': return send({ ok: true }, auth.logout(req));
     }
 
     if (!auth.isLoggedIn(req)) throw new UserError(401, 'Bitte anmelden.');
+    const guest = auth.isGuest(req);
+    if (!guest && pathname === '/api/guest') {
+      if (req.method === 'GET') return send(auth.guest());
+      if (req.method === 'POST') return send(await auth.setGuest(await readJson(req)));
+    }
     const [, , name, route] = pathname.split('/');
     const module = Object.hasOwn(modules, name) ? modules[name] : {};
-    const own = (key) => Object.hasOwn(module, key) && module[key];
+    const own = (key) => {
+      if (!Object.hasOwn(module, key)) return;
+      if (guest && !(name === 'minecraft' && GUEST.includes(key))) throw new UserError(403, 'Das dürfen Gäste nicht.');
+      return module[key];
+    };
     const stream = req.method === 'GET' && own(`STREAM ${route}`);
     if (stream) return stream(req, res);
     const upload = req.method === 'POST' && own(`UPLOAD ${route}`);

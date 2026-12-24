@@ -113,7 +113,7 @@ main[data-tab=console] .room:not([data-area=console], [data-area=load]),
 main[data-tab=logs] .room:not([data-area=logs]),
 main[data-tab=files] .room:not([data-area=files]),
 main[data-tab=backups] .room:not([data-area=backups], [data-area=reset]),
-main[data-tab=settings] .room:not([data-area=settings], [data-area=restart]) { display: none; }
+main[data-tab=settings] .room:not([data-area=settings], [data-area=guest], [data-area=restart]) { display: none; }
 .room { scroll-margin-top: 5rem; }
 
 .sign { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem; margin-top: -1.25rem; padding: 1.1rem 1.5rem 1.35rem; background: #4a311d; box-shadow: inset 0 4px 0 #7d5836, inset 0 -8px 0 #2b1b0f; }
@@ -139,6 +139,8 @@ main[data-tab=settings] .room:not([data-area=settings], [data-area=restart]) { d
 #players { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); align-items: start; gap: .5rem; }
 #players details { background: #241d17; }
 #players details[open] { background: #30271f; }
+#players .row { background: #241d17; }
+#players .row > div:first-child { display: flex; align-items: center; gap: .75rem; min-height: 60px; padding: .5rem .75rem; }
 #players summary { display: flex; align-items: center; gap: .75rem; min-height: 60px; padding: .5rem .75rem; cursor: pointer; list-style: none; }
 #players summary:hover { background: #30271f; }
 #players summary:focus-visible, .log:focus-visible { outline-offset: -3px; }
