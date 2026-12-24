@@ -242,3 +242,42 @@ test('Einstellungen: lesen, ändern, feste Werte aus dem Stack', async () => {
   await assert.rejects(panel['GET settings'](), { status: 409 });
   assert.equal(writeProperties('a=1\r\n#b=2', { b: ' x' }), 'a=1\n#b=2\nb=\\ x\n');
 });
+
+test('Eigene Welt: hochgeladen, getauscht, alte bleibt liegen; ohne level.dat und wenn sie nicht startet, bleibt die alte', async () => {
+  const s = await setup(), panel = s.open(), body = { kind: 'upload', confirm: 'Ersetzen' };
+  const upload = (file) => { mkdirSync(s.at('welt-upload.tmp', 'world'), { recursive: true }); s.mark(`welt-upload.tmp/world/${file}`); };
+  s.mark();
+  await assert.rejects(panel['POST reset'](body), { status: 409 });
+  upload('region.txt');
+  await assert.rejects(panel['POST reset'](body), { status: 409 });
+  upload('level.dat');
+  await assert.rejects(panel['POST reset']({ ...body, confirm: '' }), { status: 400 });
+  await panel['POST reset'](body);
+  assert.deepEqual((await s.finish(panel)).problems, []);
+  assert.deepEqual(readdirSync(s.at('world')).sort(), ['level.dat', 'region.txt']);
+  assert.ok(existsSync(s.at(s.kept()[0], 'world', 'marke.txt')) && !existsSync(s.at('welt-upload.tmp')));
+  const [old] = await panel['GET old']();
+  assert.equal(old.kind, 'upload');
+  await panel['POST old']({ name: old.name, confirm: 'Löschen' });
+
+  s.mark();
+  upload('level.dat');
+  s.world.breaksOnStart = true;
+  await failing(s, body, /startet damit nicht/);
+  assert.ok(existsSync(s.at('world', 'marke.txt')));
+});
+
+test('Welt löschen bei gestopptem Server: Kopie bleibt, Server bleibt aus, danach passt eine eigene hinein', async () => {
+  const s = await setup(), panel = s.open();
+  s.world.running = false;
+  await panel['POST remove']({ path: 'world/level.dat' });
+  s.mark('world/level.dat');
+  await panel['POST reset']({ kind: 'world', remove: true, confirm: 'Löschen' });
+  assert.deepEqual((await s.finish(panel)).problems, []);
+  assert.deepEqual([existsSync(s.at('world')), s.kept().length, s.world.running], [false, 1, false]);
+  for (const path of ['welt-upload.tmp', 'welt-upload.tmp/world']) await panel['POST folder']({ path });
+  s.mark('welt-upload.tmp/world/level.dat');
+  await panel['POST reset']({ kind: 'upload', confirm: 'Ersetzen' });
+  assert.deepEqual((await s.finish(panel)).problems, []);
+  assert.deepEqual([existsSync(s.at('world', 'level.dat')), s.world.running], [true, false]);
+});

@@ -7,7 +7,7 @@ import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 import { UserError } from './errors.js';
-import { freeSpace, needSpace } from './worlds.js';
+import { freeSpace, needSpace, UPLOAD } from './worlds.js';
 
 export const MAX_TEXT = 2 ** 20;
 export const MAX_UPLOAD = 100 * 2 ** 20;
@@ -66,8 +66,8 @@ export function keepSecrets(text, original) {
   return result;
 }
 
-// secret: RCON-Passwort; level() → Name des Weltordners; idle() wirft, solange der Server gerade umgebaut oder geschaltet wird
-export function createFiles({ dataDir, secret, level, idle, free = freeSpace }) {
+// secret: RCON-Passwort; level() → Name des Weltordners; stopped() → Server ist aus; idle() wirft, solange der Server gerade umgebaut oder geschaltet wird
+export function createFiles({ dataDir, secret, level, stopped, idle, free = freeSpace }) {
   const mask = (text) => text.replace(ALL_SECRETS, `$1${MASK}`).replaceAll(secret, MASK);
 
   async function locate(path) {
@@ -96,9 +96,10 @@ export function createFiles({ dataDir, secret, level, idle, free = freeSpace }) 
   // Grund, warum hier nichts geändert werden darf, sonst null
   async function guard() {
     const worlds = ['world', (await level())?.split('/')[0].toLowerCase()].filter(Boolean);
+    const off = await stopped().catch(() => false);
     return (names) => {
       const top = names[0]?.toLowerCase(), last = names.at(-1)?.toLowerCase();
-      if (worlds.includes(top) || last === 'session.lock') return 'Die Welt ist geschützt. Dafür gibt es den Reiter „Backups“.';
+      if (!off && (worlds.includes(top) || last === 'session.lock')) return 'Solange der Server läuft, ist die Welt geschützt. Stoppe ihn, dann kannst du hier löschen und hochladen.';
       if (/^(vorher|panel)-.*\.tmp$/.test(top) || top === '.paused') return 'Das gehört dem Panel.';
       if (last?.endsWith('.jar')) return 'Programmdateien (.jar) sind geschützt.';
       return null;
@@ -110,6 +111,10 @@ export function createFiles({ dataDir, secret, level, idle, free = freeSpace }) 
     if (reason || !names.length) throw new UserError(409, reason ?? 'Der oberste Ordner bleibt, wie er ist.');
     idle();
   }
+
+  // Ordner in der Welt gehen samt Inhalt weg, alle anderen nur leer. Die ganze Welt löscht ein Reset, der vorher sichert.
+  const isWorld = async ([top]) => ['world', (await level())?.split('/')[0].toLowerCase()].includes(top?.toLowerCase());
+  const withContent = async (names) => names[0] === UPLOAD || (names.length > 1 && await isWorld(names));
 
   async function small({ target, info }) {
     const text = info.isFile() && info.size <= MAX_TEXT ? toText(await readFile(target)) : null;
@@ -125,7 +130,7 @@ export function createFiles({ dataDir, secret, level, idle, free = freeSpace }) 
           const about = await lstat(join(target, entry.name)).catch(() => null);
           return about && { name: entry.name, folder: entry.isDirectory(), size: about.size, time: about.mtimeMs, locked: Boolean(lockedBy([...names, entry.name])) };
         }));
-        return { entries: entries.filter(Boolean).sort((a, b) => b.folder - a.folder || a.name.localeCompare(b.name)), locked, free: await free(target) };
+        return { entries: entries.filter(Boolean).sort((a, b) => b.folder - a.folder || a.name.localeCompare(b.name)), locked, withContent: await withContent(names), free: await free(target) };
       }
       const { text, hasSecret } = await small(found);
       return {
@@ -215,11 +220,12 @@ export function createFiles({ dataDir, secret, level, idle, free = freeSpace }) 
       return { ok: true };
     },
 
-    // Ordner nur, wenn sie leer sind.
     async remove({ path }) {
       const { names, target, info } = await existing(path);
       await needFree(names);
-      await change(() => info.isDirectory() ? rmdir(target) : rm(target));
+      if (names.length === 1 && info.isDirectory() && await isWorld(names)) throw new UserError(409, 'Die ganze Welt löschst du unter „Zurücksetzen“ mit „Neue Welt“.');
+      const recursive = await withContent(names);
+      await change(() => info.isDirectory() && !recursive ? rmdir(target) : rm(target, { recursive }));
       return { ok: true };
     },
   };

@@ -93,6 +93,7 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     dataDir,
     secret: rconPassword,
     level: async () => (await settings.properties().catch(() => ({})))['level-name'],
+    stopped: async () => !(await docker.inspect()).State.Running,
     idle,
     free: worldOptions?.free,
   });
@@ -126,7 +127,7 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
       newWeather = null;
       await map.clear();
       // In einer neuen Welt zeigen die alten Orte ins Nichts.
-      if (kind === 'world') places.set([]);
+      if (kind === 'world' || kind === 'upload') places.set([]);
     },
     report(text) { lastError = text; },
     ...worldOptions,
@@ -466,7 +467,8 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
   const RESETS = {
     nether: async () => ({ word: 'Nether', items: ['world/dimensions/minecraft/the_nether'] }),
     end: async () => ({ word: 'Ende', items: ['world/dimensions/minecraft/the_end'] }),
-    world: async () => ({ word: 'Neue Welt', items: ['world'] }),
+    world: async ({ remove }) => ({ word: remove ? 'Löschen' : 'Neue Welt', items: ['world'] }),
+    upload: async () => ({ word: 'Ersetzen', items: ['world'], uploaded: true }),
     async player({ player }) {
       const name = playerName(player), uuid = [...await files.names()].find(([, known]) => known === name)?.[0];
       if (!/^[0-9a-f-]{36}$/.test(uuid ?? '')) throw new UserError(404, `${name} war noch nie auf dem Server.`);
@@ -483,7 +485,7 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
   }
 
   async function reset({ kind, confirm, ...options }) {
-    const { word, items, archive } = await RESETS[pick(Object.keys(RESETS), kind)](options);
+    const { word, ...change } = await RESETS[pick(Object.keys(RESETS), kind)](options);
     confirmed(confirm, word);
     const { 'level-name': folder = 'world' } = await settings.properties().catch(() => ({}));
     if (folder !== 'world') throw new UserError(409, `Die Welt liegt im Ordner „${folder}“, das Panel kennt nur „world“.`);
@@ -491,7 +493,7 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     if ((await backups()).running) throw new UserError(409, 'Es läuft gerade ein Backup. Versuch es gleich noch einmal.');
     idle();
     lastError = null;
-    await worlds.start({ kind, items, archive });
+    await worlds.start({ kind, ...change });
     return { ok: true };
   }
 

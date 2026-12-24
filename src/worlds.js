@@ -8,10 +8,12 @@ import { UserError } from './errors.js';
 import { createStore } from './store.js';
 
 const NEW = 'panel-neu.tmp';
+// Hierhin lädt der Browser eine eigene Welt, als Unterordner "world".
+export const UPLOAD = 'welt-upload.tmp';
 const TRASH = 'panel-weg.tmp';
 // Liegt diese Datei im Datenordner, sichert der Backup-Container, ohne vorher den (gestoppten) Server zu fragen.
 const PAUSED = '.paused';
-const KEPT = /^vorher-(nether|end|world|player|restore)-\d{8}-\d{6}\.tmp$/;
+const KEPT = /^vorher-(nether|end|world|player|restore|upload)-\d{8}-\d{6}\.tmp$/;
 const RESERVE = 512 * 2 ** 20;
 const STOP_MS = 3 * 60_000;
 const START_MS = 10 * 60_000;
@@ -76,7 +78,7 @@ export function createWorlds({ dataDir, backupDir, stateDir, docker, backup, las
   }
 
   async function tidy({ kept, items }) {
-    for (const name of [NEW, TRASH, PAUSED]) await rm(at(name), { recursive: true, force: true });
+    for (const name of [NEW, TRASH, PAUSED, UPLOAD]) await rm(at(name), { recursive: true, force: true });
     // Nur leere Ordner: Es liegt nichts mehr darin, weil nie etwas verschoben wurde oder alles zurück ist.
     if (!items.some((item) => existsSync(at(kept, item)))) await rm(at(kept), { recursive: true, force: true });
   }
@@ -136,6 +138,8 @@ export function createWorlds({ dataDir, backupDir, stateDir, docker, backup, las
         step('unpack');
         await mkdir(at(NEW));
         await readArchive(archive, at(NEW));
+      } else if (entry.restore) {
+        await rename(at(UPLOAD), at(NEW));
       }
       if (entry.running) {
         step('stop');
@@ -177,16 +181,17 @@ export function createWorlds({ dataDir, backupDir, stateDir, docker, backup, las
     job: () => job,
     old,
 
-    // items: Pfade im Datenordner, die weichen. archive: Name des Backups, aus dem sie neu kommen.
-    async start({ kind, items, archive }) {
+    // items: Pfade im Datenordner, die weichen. archive: Name des Backups, aus dem sie neu kommen. uploaded: Sie kommen aus UPLOAD.
+    async start({ kind, items, archive, uploaded }) {
       job = { kind, step: 'backup' };
       try {
-        if (!archive && !items.some((item) => existsSync(at(item)))) throw new UserError(409, 'Da gibt es noch nichts zum Zurücksetzen.');
+        if (uploaded && !existsSync(at(UPLOAD, 'world', 'level.dat'))) throw new UserError(409, 'In der hochgeladenen Welt fehlt die Datei „level.dat“.');
+        if (!archive && !uploaded && !items.some((item) => existsSync(at(item)))) throw new UserError(409, 'Da gibt es noch nichts zum Zurücksetzen.');
         if (archive && !/\.(tar\.gz|tgz)$/.test(archive)) throw new UserError(409, 'Nur Backups mit der Endung .tar.gz lassen sich zurückspielen.');
         await needWrite();
         await needSpace(backupDir, await lastBackup(), free);
         const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().replace(/\D/g, '').slice(0, 14);
-        const entry = { kind, items, restore: Boolean(archive), running: await isRunning(), kept: `vorher-${kind}-${stamp.slice(0, 8)}-${stamp.slice(8)}.tmp` };
+        const entry = { kind, items, restore: Boolean(archive || uploaded), running: await isRunning(), kept: `vorher-${kind}-${stamp.slice(0, 8)}-${stamp.slice(8)}.tmp` };
         journal.set(entry);
         work(entry, archive && join(backupDir, archive));
       } catch (err) {

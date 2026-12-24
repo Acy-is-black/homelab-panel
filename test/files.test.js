@@ -19,7 +19,7 @@ function setup(options = {}) {
   writeFileSync(at('ops.json'), '[]');
   writeFileSync(at('server.jar'), Buffer.from([80, 75, 0, 1]));
   writeFileSync(at('world', 'level.dat'), 'welt');
-  const files = createFiles({ dataDir, secret: 'sehr-geheim', level: async () => undefined, idle() {}, ...options });
+  const files = createFiles({ dataDir, secret: 'sehr-geheim', level: async () => undefined, stopped: async () => false, idle() {}, ...options });
   const save = (path, text, time = null) => files.save({ path, time }, Readable.from([Buffer.from(text)]), Buffer.byteLength(text));
   return { root, dataDir, at, files, save, time: async (path) => String((await files.open({ path })).time) };
 }
@@ -82,6 +82,20 @@ test('Dateien: Welt, Programme und Sicherungen des Panels sind geschützt', asyn
   assert.equal((await files.open({ path: 'world/level.dat' })).editable, false);
   assert.ok((await files.open({ path: 'world' })).locked);
   assert.equal(readFileSync(at('world', 'level.dat'), 'utf8'), 'welt');
+});
+
+test('Dateien: Bei gestopptem Server lässt sich in der Welt löschen und hochladen, die ganze Welt nur per Reset', async () => {
+  const { at, files, save } = setup({ stopped: async () => true });
+  mkdirSync(at('world', 'region'));
+  await save('world/region/r.0.0.mca', 'x');
+  assert.equal((await files.open({ path: 'world' })).locked, null);
+  await files.remove({ path: 'world/region' });
+  await files.remove({ path: 'world/level.dat' });
+  assert.deepEqual(readdirSync(at('world')), []);
+  await refused(files.remove({ path: 'world' }));
+  await refused(files.remove({ path: 'server.jar' }));
+  const unknown = setup({ stopped: async () => { throw new Error('Docker weg'); } });
+  await refused(unknown.files.remove({ path: 'world/level.dat' }), 'im Zweifel geschützt');
 });
 
 test('Dateien: speichern, anlegen, umbenennen, löschen', async () => {

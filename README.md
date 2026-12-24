@@ -75,8 +75,10 @@ Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 - **Nur Backups mit der Endung `.tar.gz`** lassen sich zurückspielen, und nur wenn der Weltordner `world` heißt.
 - **Einstellungen** gelten nach dem nächsten Neustart. Was im Minecraft-Stack steht (zum Beispiel `MOTD` oder `MAX_PLAYERS`), überschreibt Minecraft bei jedem Start. Das Panel zeigt diese Felder gesperrt an. Mit `OVERRIDE_SERVER_PROPERTIES: "false"` im Minecraft-Stack sind alle Felder frei. Dann wirken aber auch spätere Änderungen an `MOTD`, `RCON_PASSWORD` und ähnlichen Zeilen im Stack nicht mehr auf Minecraft.
 
-- **Dateien**: ansehen, bearbeiten, hochladen (bis 100 MB), herunterladen, umbenennen, löschen und Ordner anlegen. Textdateien bis 1 MB lassen sich im Panel öffnen. Vor dem Überschreiben bleibt die letzte Fassung daneben liegen (Endung `.vorher`). Gelöschtes kommt nur aus einem Backup zurück, Ordner müssen dafür leer sein.
-- **Geschützte Dateien**: Die Welt, Programmdateien (`.jar`) und die Sicherungen des Panels lassen sich ansehen und herunterladen, aber nicht ändern. Passwörter sind überall verdeckt, auch beim Herunterladen, und bleiben beim Speichern von `server.properties` erhalten.
+- **Dateien**: ansehen, bearbeiten, hochladen (bis 100 MB), herunterladen, umbenennen, löschen und Ordner anlegen. Textdateien bis 1 MB lassen sich im Panel öffnen. Vor dem Überschreiben bleibt die letzte Fassung daneben liegen (Endung `.vorher`). Gelöschtes kommt nur aus einem Backup zurück, Ordner außerhalb der Welt müssen dafür leer sein.
+- **Eigene Welt hochladen**: im Reiter „Dateien“ den entpackten Welt-Ordner wählen (der mit `level.dat`, einzelne Dateien bis 100 MB). Das Panel macht ein Backup, tauscht die Welt und holt die alte zurück, falls der Server mit der neuen nicht startet.
+- **Welt löschen**: Server stoppen, dann im Reiter „Dateien“ den Ordner `world` oder etwas darin öffnen und löschen. Beim ganzen Ordner macht das Panel vorher ein Backup, bei einzelnen Dateien und Unterordnern nicht.
+- **Geschützte Dateien**: Die Welt (solange der Server läuft), Programmdateien (`.jar`) und die Sicherungen des Panels lassen sich ansehen und herunterladen, aber nicht ändern. Passwörter sind überall verdeckt, auch beim Herunterladen, und bleiben beim Speichern von `server.properties` erhalten.
 
 ## Passwort vergessen
 Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:

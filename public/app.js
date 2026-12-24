@@ -184,7 +184,7 @@ function render() {
   if (Date.now() - rankingAsked > RANKING_MS) loadRanking();
   for (const button of document.querySelectorAll('#settings-save, [data-reset], #reset-player button, #backups button, #old-worlds button')) button.disabled = !ready();
   // Nach jedem Start, Stopp oder Reset kann sich hier etwas geändert haben.
-  if (changed($('settings'), [state, busy])) { loadSettings(); loadResets(); }
+  if (changed($('settings'), [state, busy])) { loadSettings(); loadResets(); if (entry?.entries) openPath(here, $('files-result').textContent); }
 }
 
 // Nichts läuft gerade, das sich mit einem Reset in die Quere käme.
@@ -400,7 +400,7 @@ $('confirm-input').addEventListener('keydown', (event) => {
 // Zurückspielen und Zurücksetzen
 async function reset(title, text, word, body) {
   const online = status.state === 'online' && status.players.length ? `Gerade online: ${status.players.join(', ')}. Alle werden getrennt. ` : '';
-  if (!await confirmAction(title, `${online}${text} Vorher wird ein Backup gemacht.`, title.replace('?', ''), undefined, word)) return;
+  if (!await confirmAction(title, `${online}${text} Vorher wird ein Backup gemacht.`, title.replace('?', ''), undefined, word)) return false;
   $('reset-result').textContent = '';
   try {
     await api('minecraft/reset', { ...body, confirm: $('confirm-input').value });
@@ -408,9 +408,10 @@ async function reset(title, text, word, body) {
   } catch (err) {
     $('reset-result').textContent = err.message;
     showProblems([err.message]);
-    return;
+    return false;
   }
   poll();
+  return true;
 }
 const RESETS = {
   nether: ['Nether zurücksetzen?', 'Alles, was im Nether gebaut wurde, verschwindet, auch Portale auf der Nether-Seite. Wer gerade dort ist, sollte vorher nach Hause gehen.', 'Nether'],
@@ -426,7 +427,7 @@ $('reset-player').addEventListener('submit', (event) => {
   reset(`${player} zurücksetzen?`, `${player} verliert Inventar, Endertruhe, Level, Erfolge und Statistik und fängt am Startpunkt an. Bauten bleiben.`, player, { kind: 'player', player });
 });
 
-const OLD = { nether: 'Nether', end: 'Ende', world: 'Welt vor „Neue Welt“', player: 'Spieler', restore: 'Welt vor dem Zurückspielen' };
+const OLD = { nether: 'Nether', end: 'Ende', world: 'Welt vor „Neue Welt“', player: 'Spieler', restore: 'Welt vor dem Zurückspielen', upload: 'Welt vor dem Hochladen' };
 function renderOld(list) {
   $('old-worlds').hidden = !list.length;
   $('old-worlds').querySelector('ul').replaceChildren(...list.map(({ name, kind, time, size }) => {
@@ -1113,6 +1114,7 @@ function renderEntry() {
   $('files-note').textContent = [locked, note].filter(Boolean).join(' ');
   $('folder').hidden = !entries;
   $('folder-tools').hidden = Boolean(locked);
+  $('world-upload').hidden = Boolean(here);
   $('editor').hidden = Boolean(entries);
   $('entry-tools').hidden = !here || Boolean(locked);
   $('entry-tools').open = false;
@@ -1174,6 +1176,36 @@ $('upload-file').addEventListener('change', async () => {
   if (here === folder && entry.entries) openPath(folder, result);
   else $('files-result').textContent = result;
 });
+// Eine ganze Welt: erst alles in einen Zwischenordner laden, dann tauscht das Panel sie in einem Zug.
+const UPLOAD = 'welt-upload.tmp';
+$('world-upload').addEventListener('click', () => $('world-folder').click());
+$('world-folder').addEventListener('change', async () => {
+  const say = (text) => { $('files-result').textContent = text; }, all = [...$('world-folder').files];
+  $('world-folder').value = '';
+  const levels = all.filter(({ name }) => name === 'level.dat');
+  if (levels.length !== 1) return say(levels.length ? 'In diesem Ordner sind mehrere Welten. Wähle den Ordner von nur einer.' : 'Das ist kein Welt-Ordner, die Datei „level.dat“ fehlt. Eine ZIP-Datei musst du vorher entpacken.');
+  const root = levels[0].webkitRelativePath.slice(0, -'level.dat'.length);
+  const files = all.filter((file) => file.webkitRelativePath.startsWith(root) && file.name !== 'session.lock').map((file) => [`${UPLOAD}/world/${file.webkitRelativePath.slice(root.length)}`, file]);
+  if (!await confirmAction('Welt ersetzen?', 'Die jetzige Welt wird durch deine ersetzt. Vorher wird ein Backup gemacht, und die alte Welt bleibt unter „Zurücksetzen“ liegen. Der Server geht kurz aus. Lass diese Seite offen, bis alles hochgeladen ist.', 'Ersetzen', undefined, 'Ersetzen')) return;
+  $('world-upload').disabled = true;
+  const clear = async () => { if ((await api('minecraft/files', { path: '' })).entries.some(({ name }) => name === UPLOAD)) await api('minecraft/remove', { path: UPLOAD }); };
+  try {
+    await clear();
+    const folders = new Set(files.flatMap(([path]) => path.split('/').slice(0, -1).map((_, index, names) => names.slice(0, index + 1).join('/'))));
+    for (const path of folders) await api('minecraft/folder', { path });
+    for (const [index, [path, file]] of files.entries()) {
+      say(`Welt wird hochgeladen: ${index + 1} von ${files.length} Dateien …`);
+      await sendFile(path, undefined, file).catch((err) => { throw new Error(`${file.name}: ${err.message}`); });
+    }
+    await api('minecraft/reset', { kind: 'upload', confirm: 'Ersetzen' });
+    say('Hochgeladen. Die Welt wird jetzt getauscht, oben siehst du den Stand.');
+    poll();
+  } catch (err) {
+    await clear().catch(() => {});
+    say(`Die Welt wurde nicht ersetzt. ${err.message}`);
+  }
+  $('world-upload').disabled = false;
+});
 async function changeEntry(route, body, next, done) {
   try {
     await api(`minecraft/${route}`, body);
@@ -1195,7 +1227,15 @@ $('rename-form').addEventListener('submit', async (event) => {
 });
 $('entry-remove').addEventListener('click', async () => {
   const name = here.split('/').at(-1);
-  if (await confirmAction(`„${name}“ löschen?`, entry.entries ? 'Das geht nur, wenn der Ordner leer ist.' : 'Die Datei ist dann weg. Zurück kommt sie nur aus einem Backup.', 'Löschen')) changeEntry('remove', { path: here }, parent(here), `„${name}“ ist gelöscht.`);
+  if (here === 'world') {
+    if (await reset('Welt löschen?', 'Die ganze Welt mit allen Bauten und Inventaren kommt weg. Eine Kopie bleibt unter „Zurücksetzen“ bei „Alte Welten“ liegen, bis du sie dort löschst. Beim nächsten Start entsteht eine neue Welt.', 'Löschen', { kind: 'world', remove: true })) {
+      here = '';
+      openPath('', 'Die Welt wird gesichert und dann gelöscht. Oben siehst du den Stand.');
+    }
+    return;
+  }
+  const text = entry.withContent ? 'Der Ordner und alles darin sind dann weg. Zurück kommt das nur aus einem Backup.' : entry.entries ? 'Das geht nur, wenn der Ordner leer ist.' : 'Die Datei ist dann weg. Zurück kommt sie nur aus einem Backup.';
+  if (await confirmAction(`„${name}“ löschen?`, text, 'Löschen', undefined, entry.withContent ? 'Löschen' : undefined)) changeEntry('remove', { path: here }, parent(here), `„${name}“ ist gelöscht.`);
 });
 
 function addChat(event) {
