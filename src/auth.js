@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { UserError } from './errors.js';
-import { RIGHTS } from './rights.js';
+import { RIGHTS, upgrade } from './rights.js';
 
 const hashPassword = (password, salt) => promisify(scrypt)(password, Buffer.from(salt, 'hex'), 64, { N: 2 ** 16, r: 8, p: 1, maxmem: 2 ** 27 });
 const sha256 = (text) => createHash('sha256').update(text).digest();
@@ -21,6 +21,7 @@ export function createAuth(dataDir) {
   let users = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   // Bis zum 24.12.2026 gab es nur einen Gast ohne Namen.
   if (users.guest) users = { admin: users.admin, accounts: [{ name: 'Gast', ...users.guest, rights: ['start', 'stop', 'map'] }] };
+  if (users.accounts) users.accounts = users.accounts.map((account) => ({ ...account, rights: upgrade(account.rights) }));
   const setupCode = randomBytes(6).toString('hex');
   // shortcut: Sitzungen nur im Speicher, nach einem Panel-Neustart neu anmelden. In eine Datei legen, falls das stört.
   const sessions = new Map();

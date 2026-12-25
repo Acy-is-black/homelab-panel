@@ -46,6 +46,15 @@ assert.ok((await post('minecraft/command', { command: 'help' })).answer.length >
 // Die Schnellbefehle der Konsole
 assert.doesNotMatch((await post('minecraft/command', { command: 'save-all' })).answer, /unknown|incorrect|<--/i);
 
+// Der Mitschnitt vom Start endet mit „Done“, was danach kam, fehlt
+const startlog = await fetch(`${base}minecraft/startlog`, { headers: { cookie }, signal: AbortSignal.timeout(5000) });
+let boot = '';
+try { for await (const part of startlog.body.pipeThrough(new TextDecoderStream())) boot += part; } catch { /* Zeit um */ }
+const bootLines = boot.split('\n').filter((line) => line.startsWith('data: '));
+assert.match(bootLines.at(-1), /\]: Done \(/);
+assert.ok(bootLines.length > 5);
+assert.doesNotMatch(boot, /RCON Client|passwor[dt]/i);
+
 // Chat und Tode kommen aus dem Log
 const chat = [];
 const stream = await fetch(`${base}minecraft/logs`, { headers: { cookie } });

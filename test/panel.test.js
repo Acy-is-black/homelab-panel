@@ -13,7 +13,7 @@ import { parseNbt, parseSnbt } from '../src/nbt.js';
 import { RULES } from '../src/modules/catalog.js';
 import { createMinecraft, parsePlayers } from '../src/modules/minecraft.js';
 import { nextRun } from '../src/restart.js';
-import { RIGHTS } from '../src/rights.js';
+import { RIGHTS, upgrade } from '../src/rights.js';
 import { createPanel } from '../src/server.js';
 import { startFakes } from './fakes.js';
 import { chunk, nbt, region } from './world.js';
@@ -496,7 +496,7 @@ test('Konten: jedes darf nur, was eingeschaltet ist', async () => {
   assert.equal((await save({ name: 'Lena', rights: [] })).status, 404);
   assert.equal((await save({ create: true, name: 'Lena', password: lena, rights: [] })).status, 200);
   assert.equal((await save({ create: true, name: 'lena', password: lena })).status, 409);
-  assert.equal((await save({ create: true, name: 'Tom', password: 'ein-passwort-fuer-tom', rights: ['chat'] })).status, 200);
+  assert.equal((await save({ create: true, name: 'Tom', password: 'ein-passwort-fuer-tom', rights: ['chat-read'] })).status, 200);
   assert.ok(!readFileSync(join(dataDir, 'users.json'), 'utf8').includes(lena));
 
   assert.equal((await post('login', { name: 'Tom', password: lena })).status, 401);
@@ -517,26 +517,26 @@ test('Konten: jedes darf nur, was eingeschaltet ist', async () => {
   const routes = Object.keys(createMinecraft({ ...fakes.config, rconPassword: 'geheim', stateDir: tmp() }));
   assert.ok(routes.length > 25);
   for (const route of routes) assert.equal(await ask(route), ['GET status', 'GET stats'].includes(route) ? 200 : 403, route);
-  // Jede Route, die ein Recht nennt, gibt es wirklich, und nur das Herunterladen von Backups gehört zu keinem.
+  // Jede Route, die ein Recht nennt, gibt es wirklich, und nur die Adresse und das Herunterladen von Backups gehören zu keinem.
   const named = RIGHTS.flatMap((right) => right.routes.map((route) => route.split(' ').slice(0, 2).join(' ')));
-  assert.deepEqual(routes.filter((route) => !named.includes(route)), ['GET status', 'GET stats', 'STREAM download']);
+  assert.deepEqual(routes.filter((route) => !named.includes(route)), ['GET status', 'POST address', 'GET stats', 'STREAM download']);
   assert.deepEqual(named.filter((route) => !routes.includes(route)), []);
 
   // Rechte gelten sofort, ohne neue Anmeldung. Der Wert zählt, nicht nur die Route.
-  await save({ name: 'Lena', rights: ['start', 'whitelist'] });
+  await save({ name: 'Lena', rights: ['start', 'whitelist-add'] });
   assert.equal(await ask('POST action', { name: 'stop' }), 403);
   assert.equal(await ask('POST action', { name: 'stop', action: 'start' }), 403);
   assert.equal(await ask('POST action', { name: ['start'] }), 403);
   assert.equal(await ask('POST player', { name: 'Alex_01', action: 'whitelist-add' }), 200);
   assert.equal(await ask('POST player', { name: 'Alex_01', action: 'op' }), 403);
   for (const path of ['accounts', 'home/status']) assert.notEqual((await fetch(`${base}/api/${path}`, { headers: own })).status, 200);
-  assert.equal((await post('accounts', { name: 'Lena', rights: ['files'] }, own)).status, 404);
+  assert.equal((await post('accounts', { name: 'Lena', rights: ['files-write'] }, own)).status, 404);
 
   // Ein neues Passwort meldet ab, die Rechte bleiben.
   await save({ name: 'Lena', password: 'noch-ein-passwort' });
   assert.equal(await ask('GET status'), 401);
   own = await enter('Lena', 'noch-ein-passwort');
-  assert.deepEqual((await (await get('accounts')).json()).accounts, [{ name: 'Lena', rights: ['start', 'whitelist'] }, { name: 'Tom', rights: ['chat'] }]);
+  assert.deepEqual((await (await get('accounts')).json()).accounts, [{ name: 'Lena', rights: ['start', 'whitelist-add'] }, { name: 'Tom', rights: ['chat-read'] }]);
 
   // Der Chat zeigt nicht das ganze Log und endet, sobald das Recht weg ist.
   own = await enter('Tom', 'ein-passwort-fuer-tom');
@@ -547,6 +547,36 @@ test('Konten: jedes darf nur, was eingeschaltet ist', async () => {
   await new Promise((r) => setTimeout(r, 200));
   await save({ name: 'Tom', rights: [] });
   for (const line of (await all).split('\n').filter((line) => line.startsWith('data: '))) assert.ok(chatEvent(line.slice(6)), line);
+
+  // „Nur beim Start“ zeigt nichts, was danach kommt, und fragt Docker nur ab dem letzten Start.
+  await save({ name: 'Tom', rights: ['console-start'] });
+  assert.equal(await ask('STREAM logs'), 403);
+  assert.equal(await ask('STREAM chat'), 403);
+  assert.equal(await ask('POST command', { command: 'save-all' }), 403);
+  fakes.world.boot = ['Preparing spawn area', 'Disconnecting Steve (/203.0.113.9:51000): Failed to verify username!', 'Disconnecting Steve (/[2001:db8:0:0:0:0:0:1]:51000): x', 'UUID of player Steve is 1', 'Setting rcon.password', 'token geheim'].map((text) => `[11:59:00] [Server thread/INFO]: ${text}\r\n`).join('');
+  const start = await fetch(`${base}/api/minecraft/startlog`, { headers: own });
+  const seen = (async () => { let text = ''; try { for await (const part of start.body) text += Buffer.from(part); } catch { /* abgebrochen */ } return text; })();
+  await new Promise((r) => setTimeout(r, 200));
+  const since = `since=${Math.floor(fakes.world.startedAt / 1000)}.${String(fakes.world.startedAt % 1000).padStart(3, '0')}000000`;
+  assert.ok(fakes.world.requests.some((r) => r.endsWith(since)), since);
+  for (const client of fakes.world.logClients) client.write('[12:20:00] [Server thread/INFO]: Alex_01[/1.2.3.4:5] logged in with entity id 7\r\n');
+  await new Promise((r) => setTimeout(r, 100));
+  await save({ name: 'Tom', rights: [] });
+  assert.deepEqual((await seen).split('\n').filter((line) => line.startsWith('data: ')), ['data: [11:59:00] [Server thread/INFO]: Preparing spawn area', 'data: [12:00:00] [Server thread/INFO]: Done (4.2s)!']);
+  fakes.world.boot = '';
+
+  // Einzelne Werte: eine Taste, nur kleine Nachrichten, nur Heilen.
+  await save({ name: 'Tom', rights: ['console-save', 'chat-write', 'heal', 'time', 'restart'] });
+  assert.equal(await ask('POST command', { command: 'save-all' }), 200);
+  for (const command of ['op Tom', 'save-all flush', ' save-all', ['save-all']]) assert.equal(await ask('POST command', { command }), 403);
+  assert.equal(await ask('POST message', { text: 'Hallo', big: false }), 200);
+  for (const big of [true, 1, 'false', undefined]) assert.equal(await ask('POST message', { text: 'Hallo', big }), 403);
+  assert.equal(await ask('POST control', { name: 'Steve', action: 'heal' }), 200);
+  assert.equal(await ask('POST control', { name: 'Steve', action: 'give', value: 'diamond', count: 1 }), 403);
+  assert.equal(await ask('POST world', { set: 'time', value: 'noon' }), 200);
+  assert.equal(await ask('POST world', { set: 'difficulty', value: 'hard' }), 403);
+  assert.equal(await ask('POST action', { name: 'stop' }), 403);
+  await save({ name: 'Tom', rights: [] });
 
   // Die Anmeldung mit einem Konto setzt die Sperre nicht zurück.
   await post('login', { password });
@@ -560,10 +590,41 @@ test('Konten: jedes darf nur, was eingeschaltet ist', async () => {
   assert.equal((await get('minecraft/status')).status, 200);
 });
 
+test('Adresse zum Beitreten: speichern, zeigen, nur Adressen', async () => {
+  const now = async () => (await (await get('minecraft/status')).json()).address;
+  assert.equal(await now(), '');
+  for (const value of ['freunde.duckdns.org', '203.0.113.7:25565']) {
+    assert.equal((await post('minecraft/address', { value })).status, 200);
+    assert.equal(await now(), value);
+  }
+  for (const value of ['zwei worte', '<b>x</b>', 'https://x.de', 5, undefined]) assert.equal((await post('minecraft/address', { value })).status, 400);
+  assert.equal((await post('minecraft/address', { value: '' })).status, 200);
+});
+
+test('Alte, gröbere Rechte werden ohne Verlust und ohne Zugewinn übernommen', () => {
+  // Stand der Rechteliste vor dem 25.12.2026
+  const player = (...names) => names.map((name) => `POST player action=${name}`);
+  const before = {
+    start: ['POST action name=start'], stop: ['POST action name=stop', 'POST action name=restart', 'POST cancel'], map: ['GET map', 'STREAM tile'], places: ['GET map', 'STREAM tile', 'POST places'],
+    inventory: ['POST inspect'], whitelist: player('whitelist-add', 'whitelist-remove'), kick: player('kick', 'ban', 'pardon'), op: player('op', 'deop'), backup: ['POST backup'],
+    settings: ['GET settings', 'POST settings', 'POST schedule'], logs: ['GET logfiles', 'STREAM logfile'], console: ['STREAM logs', 'POST command'], chat: ['STREAM chat', 'POST message'],
+    files: ['POST files', 'POST folder', 'POST rename', 'POST remove', 'UPLOAD file', 'STREAM file'],
+    control: ['POST inspect', 'GET catalog', ...['gamemode', 'teleport', 'give', 'effect', 'heal', 'clear-effects', 'death-spot', 'place', 'spot'].map((name) => `POST control action=${name}`)],
+    world: ['GET world', 'GET catalog', ...['time', 'weather', 'difficulty', 'rule', 'reset-rules'].map((name) => `POST world set=${name}`)],
+    events: ['fireworks', 'treasure', 'race', 'cancel'].map((name) => `POST event name=${name}`),
+    reset: ['GET old', 'POST old', 'GET saves', ...['nether', 'end', 'world', 'upload', 'player', 'restore'].map((name) => `POST reset kind=${name}`)],
+  };
+  for (const [id, routes] of Object.entries(before)) {
+    const now = upgrade([id]);
+    assert.deepEqual([...new Set(RIGHTS.filter((right) => now.includes(right.id)).flatMap((right) => right.routes))].sort(), [...routes].sort(), id);
+    assert.deepEqual(upgrade(now), now, id);
+  }
+});
+
 test('Der Gast von früher bleibt als Konto erhalten', () => {
   const dir = tmp();
   writeFileSync(join(dir, 'users.json'), JSON.stringify({ admin: { salt: '', hash: '' }, guest: { salt: '', hash: '' } }));
-  assert.deepEqual(createAuth(dir).accounts(), [{ name: 'Gast', rights: ['start', 'stop', 'map'] }]);
+  assert.deepEqual(createAuth(dir).accounts(), [{ name: 'Gast', rights: ['start', 'restart', 'shutdown', 'map'] }]);
 });
 
 test('Abmelden beendet die Sitzung, Passwort gilt nach Neustart, Sperre nach 5 Versuchen', async () => {

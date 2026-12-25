@@ -44,13 +44,14 @@
         <div class="facts">
           <p><span id="state" class="state" role="status">Lade …</span> <span id="uptime"></span></p>
           <p id="motd" class="muted"></p>
+          <p id="address" hidden>Adresse: <b></b> <button type="button">Kopieren</button></p>
         </div>
         <p id="countdown" class="countdown" role="timer" hidden></p>
         <div class="actions">
-          <button id="cancel" class="primary" data-right="stop" hidden>Abbrechen</button>
+          <button id="cancel" class="primary" data-right="restart shutdown" hidden>Abbrechen</button>
           <button data-action="start" data-right="start" class="primary" hidden>Starten</button>
-          <button data-action="restart" data-right="stop" hidden>Neu starten</button>
-          <button data-action="stop" data-right="stop" class="danger" hidden>Stoppen</button>
+          <button data-action="restart" data-right="restart" hidden>Neu starten</button>
+          <button data-action="stop" data-right="shutdown" class="danger" hidden>Stoppen</button>
         </div>
         <div id="working" class="working" hidden></div>
       </section>
@@ -60,13 +61,13 @@
       <nav aria-label="Bereiche">
         <button data-show="players">Spieler</button>
         <button data-show="map" data-right="map places">Karte</button>
-        <button data-show="chat" data-right="chat">Chat</button>
-        <button data-show="world" data-right="world events">Welt</button>
-        <button data-show="console" data-right="console">Konsole</button>
+        <button data-show="chat" data-right="chat-read chat-write chat-big">Chat</button>
+        <button data-show="world" data-right="time weather difficulty rules fireworks games">Welt</button>
+        <button data-show="console" data-right="console-start console-read console-save console">Konsole</button>
         <button data-show="logs" data-right="logs">Logs</button>
-        <button data-show="files" data-right="files">Dateien</button>
-        <button data-show="backups" data-right="backup reset">Backups</button>
-        <button data-show="settings" data-right="settings">Einstellungen</button>
+        <button data-show="files" data-right="files-read files-write files-delete">Dateien</button>
+        <button data-show="backups" data-right="backup restore reset-dimensions reset-player reset-world">Backups</button>
+        <button data-show="settings" data-right="settings-read settings-edit schedule">Einstellungen</button>
       </nav>
 
       <section class="room wide" data-area="map">
@@ -101,7 +102,7 @@
         </div>
         <p id="no-players" class="empty" hidden>Noch steht niemand auf der Whitelist. Trage unten den ersten Namen ein.</p>
         <div id="players"></div>
-        <form id="player-form" class="command" data-right="whitelist">
+        <form id="player-form" class="command" data-right="whitelist-add">
           <input name="player" placeholder="Name für die Whitelist" aria-label="Minecraft-Name für die Whitelist" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="\w{1,16}" title="Nur Buchstaben, Zahlen und _, höchstens 16 Zeichen" required>
           <button>Hinzufügen</button>
         </form>
@@ -118,42 +119,42 @@
       <section class="room wide" data-area="chat">
         <div class="head"><h2>Chat</h2></div>
         <div id="chat" class="chat" tabindex="0" role="log" aria-label="Chat"></div>
-        <form id="message-form" class="command">
+        <form id="message-form" class="command" data-right="chat-write chat-big">
           <input name="text" placeholder="Nachricht an alle" aria-label="Nachricht an alle" autocomplete="off" maxlength="200" required>
           <button class="primary">Senden</button>
         </form>
-        <label class="check"><input id="big" type="checkbox"> Groß auf dem Bildschirm einblenden</label>
+        <label class="check" data-right="chat-big"><input id="big" type="checkbox"> Groß auf dem Bildschirm einblenden</label>
         <p id="message-result" class="error result" role="alert"></p>
       </section>
 
-      <section class="room" data-area="world" data-right="world">
+      <section class="room" data-area="world" data-right="time weather difficulty rules">
         <div class="head">
           <h2>Welt</h2>
           <p id="world-time" class="muted"></p>
         </div>
         <fieldset id="world">
           <legend class="sr">Welt einstellen</legend>
-          <h3 id="time-label">Tageszeit</h3>
-          <div class="choice" role="group" aria-labelledby="time-label">
+          <h3 id="time-label" data-right="time">Tageszeit</h3>
+          <div class="choice" role="group" aria-labelledby="time-label" data-right="time">
             <button data-set="time" data-value="morning">Morgen</button>
             <button data-set="time" data-value="noon">Mittag</button>
             <button data-set="time" data-value="evening">Abend</button>
             <button data-set="time" data-value="night">Nacht</button>
           </div>
-          <h3 id="weather-label">Wetter</h3>
-          <div class="choice" role="group" aria-labelledby="weather-label">
+          <h3 id="weather-label" data-right="weather">Wetter</h3>
+          <div class="choice" role="group" aria-labelledby="weather-label" data-right="weather">
             <button data-set="weather" data-value="clear">Sonne</button>
             <button data-set="weather" data-value="rain">Regen</button>
             <button data-set="weather" data-value="thunder">Gewitter</button>
           </div>
-          <h3 id="difficulty-label">Schwierigkeit</h3>
-          <div class="choice" role="group" aria-labelledby="difficulty-label">
+          <h3 id="difficulty-label" data-right="difficulty">Schwierigkeit</h3>
+          <div class="choice" role="group" aria-labelledby="difficulty-label" data-right="difficulty">
             <button data-set="difficulty" data-value="peaceful">Friedlich</button>
             <button data-set="difficulty" data-value="easy">Einfach</button>
             <button data-set="difficulty" data-value="normal">Normal</button>
             <button data-set="difficulty" data-value="hard">Schwer</button>
           </div>
-          <details class="fold">
+          <details class="fold" data-right="rules">
             <summary>Spielregeln</summary>
             <div>
               <input id="rule-search" type="search" placeholder="Regel suchen" aria-label="Regel suchen" autocomplete="off">
@@ -165,31 +166,31 @@
         <p id="world-result" class="muted result" role="status"></p>
       </section>
 
-      <section class="room" data-area="events" data-right="events">
+      <section class="room" data-area="events" data-right="fireworks games">
         <div class="head">
           <h2>Events</h2>
           <p id="event-state" class="muted" role="status"></p>
         </div>
         <div id="events">
-          <button data-event="fireworks" data-icon="firework_rocket"><span>Feuerwerk<small>Über allen, die online sind.</small></span></button>
-          <button data-event="treasure" data-icon="chest"><span>Schatzsuche<small>Versteckt eine Truhe. Alle sehen, ob es wärmer wird.</small></span></button>
-          <button data-event="race" data-icon="golden_boots"><span>Wettrennen<small>Wer zuerst am Ort ist, gewinnt.</small></span></button>
+          <button data-event="fireworks" data-right="fireworks" data-icon="firework_rocket"><span>Feuerwerk<small>Über allen, die online sind.</small></span></button>
+          <button data-event="treasure" data-right="games" data-icon="chest"><span>Schatzsuche<small>Versteckt eine Truhe. Alle sehen, ob es wärmer wird.</small></span></button>
+          <button data-event="race" data-right="games" data-icon="golden_boots"><span>Wettrennen<small>Wer zuerst am Ort ist, gewinnt.</small></span></button>
         </div>
-        <label id="race-goal" class="field">Ziel für das Wettrennen <select></select></label>
-        <button id="event-cancel" class="primary" hidden>Event beenden</button>
+        <label id="race-goal" class="field" data-right="games">Ziel für das Wettrennen <select></select></label>
+        <button id="event-cancel" class="primary" data-right="games" hidden>Event beenden</button>
         <p id="event-result" class="error result" role="alert"></p>
       </section>
 
       <section class="room" data-area="console">
         <div class="head">
           <h2>Konsole</h2>
-          <label class="check"><input id="hide-rcon" type="checkbox" checked> RCON-Verbindungen ausblenden</label>
+          <label class="check" data-right="console-read console"><input id="hide-rcon" type="checkbox" checked> RCON-Verbindungen ausblenden</label>
         </div>
         <div id="log" class="log" tabindex="0" role="log" aria-live="off" aria-label="Server-Log"></div>
-        <div class="quick" role="group" aria-label="Schnellbefehle">
+        <div class="quick" data-right="console-save console" role="group" aria-label="Schnellbefehle">
           <button data-command="save-all">Welt speichern</button>
         </div>
-        <form id="command-form" class="command">
+        <form id="command-form" class="command" data-right="console">
           <input name="command" placeholder="Befehl, z. B. say Hallo" aria-label="Befehl" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1400" required>
           <button class="primary">Senden</button>
         </form>
@@ -222,26 +223,26 @@
         <p id="files-note" class="muted result"></p>
         <div id="folder">
           <div id="folder-tools">
-            <button id="upload" class="primary">Hochladen</button>
+            <button id="upload" class="primary" data-right="files-write">Hochladen</button>
             <input id="upload-file" type="file" multiple hidden>
-            <button id="world-upload" data-right="reset">Eigene Welt hochladen</button>
+            <button id="world-upload">Eigene Welt hochladen</button>
             <input id="world-folder" type="file" webkitdirectory hidden>
-            <form id="folder-form" class="command">
+            <form id="folder-form" class="command" data-right="files-write">
               <input name="name" placeholder="Neuer Ordner" aria-label="Name für einen neuen Ordner" autocomplete="off" maxlength="100" required>
               <button>Anlegen</button>
             </form>
-            <button id="remove-all" class="danger">Alles löschen</button>
+            <button id="remove-all" class="danger" data-right="files-delete">Alles löschen</button>
           </div>
           <ul id="entries"></ul>
         </div>
         <form id="editor" hidden>
           <textarea aria-label="Inhalt der Datei" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
           <div class="actions">
-            <button id="file-save" class="primary">Speichern</button>
+            <button id="file-save" class="primary" data-right="files-write">Speichern</button>
             <a id="file-download" class="button" download>Herunterladen</a>
           </div>
         </form>
-        <details id="entry-tools" class="fold">
+        <details id="entry-tools" class="fold" data-right="files-write">
           <summary>Umbenennen</summary>
           <div>
             <form id="rename-form" class="command">
@@ -261,25 +262,26 @@
         <div id="backup-working" class="working" hidden></div>
         <p id="last-backup"></p>
         <ul id="backups"></ul>
+        <p id="restore-result" class="error result" role="alert"></p>
         <p id="no-backups" class="empty" hidden>Noch kein Backup. Mit „Backup jetzt“ legst du das erste an.</p>
       </section>
 
-      <section class="room" data-area="reset" data-right="reset">
+      <section class="room" data-area="reset" data-right="reset-dimensions reset-player reset-world">
         <div class="head"><h2>Zurücksetzen</h2></div>
         <p class="muted">Vorher wird immer ein Backup gemacht. Der Server geht dabei kurz aus.</p>
         <div id="resets">
-          <button data-reset="nether"><span>Nether zurücksetzen<small>Wird neu erzeugt. Oberwelt und Ende bleiben.</small></span></button>
-          <button data-reset="end"><span>Ende zurücksetzen<small>Mit neuem Drachen und neuen Endstädten.</small></span></button>
-          <button data-reset="world" class="danger"><span>Neue Welt<small>Alles fängt von vorn an.</small></span></button>
+          <button data-reset="nether" data-right="reset-dimensions"><span>Nether zurücksetzen<small>Wird neu erzeugt. Oberwelt und Ende bleiben.</small></span></button>
+          <button data-reset="end" data-right="reset-dimensions"><span>Ende zurücksetzen<small>Mit neuem Drachen und neuen Endstädten.</small></span></button>
+          <button data-reset="world" data-right="reset-world" class="danger"><span>Neue Welt<small>Alles fängt von vorn an.</small></span></button>
         </div>
-        <form id="reset-player">
+        <form id="reset-player" data-right="reset-player">
           <h3>Einen Spieler zurücksetzen</h3>
           <div class="command">
             <select name="player" aria-label="Welcher Spieler" required></select>
             <button>Zurücksetzen</button>
           </div>
         </form>
-        <details id="old-worlds" class="fold" hidden>
+        <details id="old-worlds" class="fold" data-right="reset-world" hidden>
           <summary>Alte Welten</summary>
           <div>
             <p class="muted">Was ersetzt wurde, bleibt hier zur Sicherheit liegen. Lösche es, wenn du es nicht mehr brauchst.</p>
@@ -289,12 +291,17 @@
         <p id="reset-result" class="error result" role="alert"></p>
       </section>
 
-      <section class="room" data-area="settings">
+      <section class="room" data-area="settings" data-right="settings-read settings-edit">
         <div class="head"><h2>Einstellungen</h2></div>
+        <form id="address-form" data-right="">
+          <label class="setting"><span>Adresse zum Beitreten<small>Steht oben im Panel, für jedes Konto. Leer lassen blendet sie aus.</small></span><input name="address" placeholder="name.duckdns.org" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="259"></label>
+          <button>Adresse speichern</button>
+          <p id="address-result" class="muted result" role="status"></p>
+        </form>
         <form id="settings-form">
           <div id="settings"></div>
-          <p id="settings-locked" class="muted result" hidden>Gesperrte Felder freigeben: Ergänze in Portainer im Minecraft-Stack unter „environment“ die Zeile <code>OVERRIDE_SERVER_PROPERTIES: "false"</code>. Danach gilt, was hier steht.</p>
-          <button id="settings-save" class="primary">Speichern</button>
+          <p id="settings-locked" class="muted result" data-right="settings-edit" hidden>Gesperrte Felder freigeben: Ergänze in Portainer im Minecraft-Stack unter „environment“ die Zeile <code>OVERRIDE_SERVER_PROPERTIES: "false"</code>. Danach gilt, was hier steht.</p>
+          <button id="settings-save" class="primary" data-right="settings-edit">Speichern</button>
         </form>
         <p id="settings-result" class="muted result" role="status"></p>
       </section>
@@ -312,7 +319,7 @@
         <p id="account-result" class="muted result" role="status"></p>
       </section>
 
-      <section class="room" data-area="restart">
+      <section class="room" data-area="restart" data-right="schedule">
         <div class="head"><h2>Neustart</h2></div>
         <form id="schedule-form">
           <label class="switch"><input name="enabled" type="checkbox" role="switch"><span>Jeden Tag neu starten<small>Im Spiel wird 5 Minuten vorher gewarnt.</small></span></label>
@@ -357,31 +364,31 @@
     <div id="inventory"></div>
     <div id="online-only">
     <div class="actions">
-      <button data-control="heal" class="primary">Heilen und satt machen</button>
-      <button data-control="death-spot">Zum letzten Todesort</button>
+      <button data-right="heal" data-control="heal" class="primary">Heilen und satt machen</button>
+      <button data-right="teleport" data-control="death-spot">Zum letzten Todesort</button>
     </div>
-    <h3 id="gamemode-label">Spielmodus</h3>
-    <div class="choice" role="group" aria-labelledby="gamemode-label">
+    <h3 id="gamemode-label" data-right="gamemode">Spielmodus</h3>
+    <div class="choice" role="group" aria-labelledby="gamemode-label" data-right="gamemode">
       <button data-control="gamemode" data-value="survival">Überleben</button>
       <button data-control="gamemode" data-value="creative">Kreativ</button>
       <button data-control="gamemode" data-value="adventure">Abenteuer</button>
       <button data-control="gamemode" data-value="spectator">Zuschauer</button>
     </div>
-    <form data-control="teleport">
+    <form data-control="teleport" data-right="teleport">
       <h3>Teleportieren</h3>
       <div class="command">
         <select name="value" aria-label="Zu welchem Spieler" required></select>
         <button>Hinbringen</button>
       </div>
     </form>
-    <form data-control="place">
+    <form data-control="place" data-right="teleport">
       <h3>Zu einem Ort</h3>
       <div class="command">
         <select name="value" aria-label="Zu welchem Ort" required></select>
         <button>Hinbringen</button>
       </div>
     </form>
-    <form data-control="give">
+    <form data-control="give" data-right="give">
       <h3>Item geben</h3>
       <input id="item-search" type="search" placeholder="Suchen, z. B. Eichentreppe" aria-label="Item suchen" autocomplete="off" autocapitalize="off" spellcheck="false">
       <div id="items" role="group" aria-label="Gefundene Items"></div>
@@ -391,7 +398,7 @@
         <button>Geben</button>
       </div>
     </form>
-    <form data-control="effect">
+    <form data-control="effect" data-right="effects">
       <h3>Effekt</h3>
       <div class="command">
         <select name="value" aria-label="Effekt" id="effects"></select>
@@ -403,7 +410,7 @@
         <button>Geben</button>
       </div>
     </form>
-    <button data-control="clear-effects">Alle Effekte entfernen</button>
+    <button data-control="clear-effects" data-right="effects">Alle Effekte entfernen</button>
     </div>
     <p id="control-result" class="result" role="status"></p>
   </dialog>

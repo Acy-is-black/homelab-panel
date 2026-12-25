@@ -81,7 +81,8 @@ Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 - **Welt löschen**: im Reiter „Dateien“ bei `world` auf „Löschen“. Das Panel macht vorher ein Backup und hebt eine Kopie auf. War der Server gestoppt, bleibt er aus. Einzelne Dateien in der Welt lassen sich nur bei gestopptem Server löschen, ohne Backup davor.
 - **Geschützte Dateien**: Die Welt (solange der Server läuft), Programmdateien (`.jar`) und die Sicherungen des Panels lassen sich ansehen und herunterladen, aber nicht ändern. Passwörter sind überall verdeckt, auch beim Herunterladen, und bleiben beim Speichern von `server.properties` erhalten.
 
-- **Konten**: unter Minecraft → Einstellungen → „Konten“ Konten mit Name und Passwort anlegen und für jedes einzeln einschalten, was es darf. Änderungen gelten sofort, ein neues Passwort meldet das Konto überall ab. Die Übersicht mit den anderen Programmen, das Herunterladen von Backups und die Konten selbst gibt es nur mit dem Hauptpasswort (Name leer lassen).
+- **Adresse zum Beitreten**: unter Einstellungen einmal eintragen (zum Beispiel den DuckDNS-Namen), dann steht sie oben für jedes Konto, mit Knopf zum Kopieren.
+- **Konten**: unter Minecraft → Einstellungen → „Konten“ Konten mit Name und Passwort anlegen und für jedes einzeln einschalten, was es darf. Es gibt 42 Rechte in sieben Gruppen, zum Beispiel „Konsole nur beim Start lesen“ oder „Spieler heilen“. Änderungen gelten sofort, ein neues Passwort meldet das Konto überall ab. Die Übersicht mit den anderen Programmen, das Herunterladen von Backups und die Konten selbst gibt es nur mit dem Hauptpasswort (Name leer lassen).
 
 ## Passwort vergessen
 Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
@@ -91,7 +92,7 @@ Das löscht nur den Panel-Zugang, nicht die Minecraft-Welt:
 
 ## Sicherheit
 - Der Socket-Proxy erlaubt nur die Liste aller Container, Start/Stopp/Neustart und bei `minecraft` auch Status und Logs. Löschen, Anlegen und Befehle ausführen geht nicht. Das wird bei jedem Build geprüft.
-- Wer das Hauptpasswort kennt, kann alle verbundenen Dienste bedienen. Eigene Konten erreichen nur, was in `src/rights.js` zu ihren Rechten gehört, der Server prüft das bei jeder Anfrage. Die Rechte „Konsole“, „Op“ und „Dateien“ sind so stark, dass man sich damit im Spiel alle anderen holen kann. Die Zugangsdaten für AdGuard Home und Nginx Proxy Manager stehen nur als Umgebungsvariablen im Stack und kommen nie in den Browser.
+- Wer das Hauptpasswort kennt, kann alle verbundenen Dienste bedienen. Eigene Konten erreichen nur, was in `src/rights.js` zu ihren Rechten gehört, der Server prüft das bei jeder Anfrage. Die Rechte „Konsole lesen und Befehle ausführen“, „Op geben und nehmen“ und „Dateien ändern und hochladen“ sind so stark, dass man sich damit im Spiel alle anderen holen kann. Die Zugangsdaten für AdGuard Home und Nginx Proxy Manager stehen nur als Umgebungsvariablen im Stack und kommen nie in den Browser.
 - Die Passwörter liegen nur als scrypt-Hash im Volume. Nach 5 Fehlversuchen ist die Anmeldung eine Minute gesperrt.
 - Das Panel darf in den Ordner `data` schreiben, sonst nirgends auf dem Host. Der Reiter „Dateien“ kommt aus diesem Ordner nicht heraus und folgt keinen Verknüpfungen. Wer das Hauptpasswort kennt, kann dort aber Dateien ändern, löschen und hochladen. Beim Auspacken landet nur der Ordner `world`, Archive mit Pfaden nach außen oder Verknüpfungen in der Welt lehnt es ab.
 - RCON bleibt im Docker-Netz. Wer das Hauptpasswort kennt, kann in der Konsole alles, was ein Operator kann.

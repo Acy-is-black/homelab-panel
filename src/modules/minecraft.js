@@ -40,6 +40,10 @@ const DAY = 24_000;
 const MAX_PLACES = 100;
 const PLACE_COLORS = 6;
 const LOG_FILE = /^[\w-][\w.-]*\.log(\.gz)?$/;
+// Ab hier ist der Server bereit. Die Zeilen nach dem Oder kommen erst danach und fangen es ab, falls Minecraft „Done“ einmal anders schreibt.
+const READY = /\]: Done \(|RCON Client|logged in with entity id|joined the game|lost connection/;
+// Schon vor „Done“ kann jemand anklopfen, dann steht die IP-Adresse im Log. Passwörter schreibt der Container beim Einrichten.
+const PRIVATE = /\d+(\.\d+){3}|\/\[?[\da-f]*:[\da-f:]+|UUID of player|passwor[dt]/i;
 // So beginnen oder enden die Antworten von Minecraft, wenn ein Befehl nicht geklappt hat.
 const FAILED = /^(No |Unable|Can't|Unknown|Incorrect|Invalid|Expected|Target has no|Time marker|Found no)|<--\[HERE\]/;
 
@@ -77,6 +81,7 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
   const map = createMap({ worldDir, cacheDir: join(stateDir, 'map') });
   const files = createPlayers({ dataDir });
   const places = createStore(join(stateDir, 'places.json'), []);
+  const address = createStore(join(stateDir, 'address.json'), '');
   const events = createEvents({
     run: async (command) => (await run(command)).answer,
     positions,
@@ -195,6 +200,7 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
       busy: busy ?? (worlds.job() && 'world'),
       job: worlds.job(),
       problems,
+      address: address.get(),
       startedAt: running ? inspect.value.State.StartedAt : null,
       game: game.value ?? null,
       stats: stats.value ?? null,
@@ -205,6 +211,13 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
       backups: saved.value ?? null,
       ...restarter.state(),
     };
+  }
+
+  // Unter welchem Namen Freunde beitreten. Nur zum Anzeigen, leer blendet es aus.
+  async function setAddress({ value }) {
+    if (typeof value !== 'string' || (value && !/^[a-z\d]([a-z\d.-]{0,251}[a-z\d])?(:\d{1,5})?$/i.test(value))) throw new UserError(400, 'Das ist keine Adresse. So sieht sie aus: name.duckdns.org');
+    address.set(value);
+    return { ok: true };
   }
 
   async function action({ name, delay = 0 }) {
@@ -569,12 +582,12 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
   }
   const must = async (command) => check((await run(command)).answer);
 
-  async function logs(req, res, wanted = () => true) {
+  async function logs(req, res, { wanted = () => true, range, last = () => false } = {}) {
     const abort = new AbortController();
     res.on('close', () => abort.abort());
     let source;
     try {
-      source = await docker.logs(abort.signal);
+      source = await docker.logs(abort.signal, range);
     } catch (err) {
       if (abort.signal.aborted) return;
       throw err;
@@ -585,16 +598,31 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     const lines = createInterface({ input: source });
     // readline reicht Fehler der Quelle weiter, ohne Handler würde das Panel abstürzen.
     lines.on('error', () => lines.close());
+    let over = false;
     lines.on('line', (raw) => {
+      if (over) return;
       const line = stripVTControlCharacters(raw).replace(/\r/g, '');
       if (wanted(line)) res.write(`data: ${line}\n\n`);
+      over = last(line);
     });
     lines.on('close', () => { clearInterval(keepAlive); res.end(); });
+  }
+
+  // Nur was seit dem letzten Start kam, bis der Server bereit ist. Danach bleibt die Verbindung offen, aber still, sonst verbindet sich der Browser endlos neu.
+  // shortcut: Hat Docker den Anfang des Logs schon weggeworfen, endet es erst an der ersten Zeile aus READY oder dem Chat. Uhrzeiten vergleichen, falls das stört.
+  async function startLog(req, res) {
+    const { StartedAt } = (await docker.inspect()).State;
+    if (res.destroyed) return;
+    const ready = (line) => READY.test(line) || Boolean(chatEvent(line));
+    // Auf den Bruchteil genau, sonst rutschen bei einem Neustart die letzten Zeilen von vorher mit hinein.
+    const since = `${Math.max(0, Math.floor(Date.parse(StartedAt) / 1000))}.${(StartedAt.match(/\.(\d+)/)?.[1] ?? '').padEnd(9, '0')}`;
+    await logs(req, res, { range: `since=${since}`, wanted: (line) => line.includes(']: Done (') || !(ready(line) || PRIVATE.test(line) || line.includes(rconPassword)), last: ready });
   }
 
   return {
     'GET status': status,
     'POST action': action,
+    'POST address': setAddress,
     'POST command': command,
     'POST player': player,
     'POST control': control,
@@ -630,7 +658,8 @@ export function createMinecraft({ host, gamePort, rconPort, rconPassword, contai
     'STREAM logfile': logFile,
     'STREAM download': download,
     'STREAM logs': (req, res) => logs(req, res),
+    'STREAM startlog': startLog,
     // Nur Chat-Zeilen: Im ganzen Log stehen auch IP-Adressen und Befehle.
-    'STREAM chat': (req, res) => logs(req, res, chatEvent),
+    'STREAM chat': (req, res) => logs(req, res, { wanted: chatEvent }),
   };
 }

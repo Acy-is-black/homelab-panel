@@ -33,7 +33,10 @@ const STEPS = {
   swap: t('Welt wird getauscht …'), start: t('Server startet …'), undo: t('Alter Stand kommt zurück …'),
 };
 const COUNTDOWNS = { restart: t('Neustart in'), stop: t('Stoppt in') };
-const PLAYER_RIGHTS = { 'whitelist-add': 'whitelist', 'whitelist-remove': 'whitelist', op: 'op', deop: 'op', kick: 'kick', ban: 'kick', pardon: 'kick' };
+// Aktionen, deren Recht anders heißt
+const PLAYER_RIGHTS = { deop: 'op', kick: 'player-kick' };
+const CONTROL_RIGHTS = ['heal', 'give', 'effects', 'gamemode', 'teleport'];
+const WORLD_RIGHTS = ['time', 'weather', 'difficulty', 'rules'];
 const PLAYER_ACTIONS = {
   'whitelist-add': { label: t('Auf die Whitelist') },
   'whitelist-remove': { label: t('Von der Whitelist nehmen'), confirm: t('Der Spieler kann dann nicht mehr beitreten.') },
@@ -49,7 +52,7 @@ let needsSetup = false;
 let rights = null;
 const can = (...ids) => !rights || ids.some((id) => rights.includes(id));
 let pollTimer;
-let logSource;
+let logSources = [];
 let status;
 let world = null;
 let worldAsked = 0;
@@ -70,7 +73,7 @@ const api = async (path, body) => (await request(path, body && {
 
 function showLogin() {
   clearTimeout(pollTimer);
-  logSource?.close();
+  closeLogs();
   $('panel').hidden = true;
   $('login').hidden = false;
   $('login-title').textContent = needsSetup ? t('Panel einrichten') : t('Anmelden');
@@ -92,8 +95,8 @@ function showPanel() {
   scene({ word: t('MOMENT'), busy: true, form: null });
   for (const node of document.querySelectorAll('[data-right]')) node.classList.toggle('denied', !can(...node.dataset.right.split(' ')));
   poll();
-  if (can('console', 'chat')) openLog();
-  if (can('control', 'world')) loadCatalog();
+  openLogs();
+  if (can('effects', 'rules')) loadCatalog();
   if (!rights) loadAccounts();
 }
 
@@ -170,7 +173,11 @@ function render() {
   $('uptime').textContent = startedAt && !busy ? t`seit ${duration(startedAt)}` : '';
   $('motd').textContent = game ? [game.motd, `Version ${game.version}`].filter(Boolean).join(' · ') : '';
 
-  $('count').textContent = game ? t`${game.online} von ${game.max} online` : !can('whitelist', 'kick', 'op') ? '' : t('Verwalten geht, sobald der Server läuft.');
+  $('address').hidden = !status.address;
+  $('address').querySelector('b').textContent = status.address;
+  // Nur bei Änderung, sonst überschreibt die Abfrage, was gerade eingetippt wird.
+  if (changed($('address-form'), status.address)) $('address-form').address.value = status.address;
+  $('count').textContent = game ? t`${game.online} von ${game.max} online` : !can('whitelist-add', 'whitelist-remove', 'player-kick', 'ban', 'pardon', 'op') ? '' : t('Verwalten geht, sobald der Server läuft.');
   samples.push({ time: Date.now(), cpu: stats?.cpuPercent, ram: stats?.memory, ramLimit: stats?.memoryLimit });
   while (samples[0].time < Date.now() - HISTORY_MS) samples.shift();
   for (const draw of charts) draw();
@@ -187,7 +194,7 @@ function render() {
   for (const button of document.querySelectorAll('[data-command], #player-form button, #message-form button')) button.disabled = state !== 'online';
   $('world').disabled = state !== 'online';
   if (state !== 'online') worldAsked = 0;
-  else if (can('world') && Date.now() - worldAsked > WORLD_MS) loadWorld();
+  else if (can(...WORLD_RIGHTS) && Date.now() - worldAsked > WORLD_MS) loadWorld();
   renderWorld();
   renderTick();
   renderEvents();
@@ -196,8 +203,8 @@ function render() {
   for (const button of document.querySelectorAll('#settings-save, [data-reset], #reset-player button, #backups button, #old-worlds button')) button.disabled = !ready();
   // Nach jedem Start, Stopp oder Reset kann sich hier etwas geändert haben.
   if (changed($('settings'), [state, busy])) {
-    if (can('settings')) loadSettings();
-    if (can('reset')) loadResets();
+    if (can('settings-read', 'settings-edit')) loadSettings();
+    loadResets();
     if (entry?.entries) openPath(here, $('files-result').textContent);
   }
 }
@@ -305,8 +312,8 @@ function renderPlayers() {
       ops.includes(name) ? 'deop' : 'op',
       ...(online.includes(name) ? ['kick'] : []),
       banned.includes(name) ? 'pardon' : 'ban',
-    ].filter((action) => can(PLAYER_RIGHTS[action]));
-    const plain = !offered.length && !can('control', 'inventory');
+    ].filter((action) => can(PLAYER_RIGHTS[action] ?? action));
+    const plain = !offered.length && !can('inventory') && !(online.includes(name) && can(...CONTROL_RIGHTS));
     const row = element(plain ? 'div' : 'details', '', `${plain ? 'row ' : ''}${online.includes(name) ? '' : 'away'}`);
     row.dataset.name = name;
     row.open = open.has(name);
@@ -321,8 +328,9 @@ function renderPlayers() {
       row.append(summary);
       return row;
     }
-    if (can('control', 'inventory')) {
-      const control = online.includes(name) && can('control') ? element('button', t('Steuern'), 'primary') : element('button', t('Inventar ansehen'));
+    const steer = online.includes(name) && can(...CONTROL_RIGHTS);
+    if (steer || can('inventory')) {
+      const control = steer ? element('button', t('Steuern'), 'primary') : element('button', t('Inventar ansehen'));
       control.addEventListener('click', () => openControl(name));
       actions.append(control);
     }
@@ -380,7 +388,7 @@ function renderBackups() {
     back.addEventListener('click', () => reset(t('Backup zurückspielen?'), t`Die Welt wird wieder so wie am ${when}. Alles, was danach gebaut wurde, ist dann weg.`, 'Zurückspielen', { kind: 'restore', file: name }));
     // Im Backup stehen auch Passwörter, deshalb lädt es nur der Besitzer herunter.
     if (!rights) item.append(link);
-    if (can('reset')) item.append(back);
+    if (can('restore')) item.append(back);
     return item;
   }));
 }
@@ -425,12 +433,13 @@ $('confirm-input').addEventListener('keydown', (event) => {
 async function reset(title, text, word, body) {
   const online = status.state === 'online' && status.players.length ? t`Gerade online: ${status.players.join(', ')}. Alle werden getrennt. ` : '';
   if (!await confirmAction(title, t`${online}${text} Vorher wird ein Backup gemacht.`, title.replace('?', ''), undefined, body.kind === 'player' ? word : t(word))) return false;
-  $('reset-result').textContent = '';
+  const result = $(body.kind === 'restore' ? 'restore-result' : 'reset-result');
+  result.textContent = '';
   try {
     await api('minecraft/reset', { ...body, confirm: word });
     scrollTo({ top: 0 });
   } catch (err) {
-    $('reset-result').textContent = err.message;
+    result.textContent = err.message;
     showProblems([err.message]);
     return false;
   }
@@ -473,7 +482,7 @@ function renderOld(list) {
 
 async function loadResets() {
   try {
-    const [old, saves] = await Promise.all([api('minecraft/old'), api('minecraft/saves')]);
+    const [old, saves] = await Promise.all([can('reset-world') ? api('minecraft/old') : [], can('reset-player') ? api('minecraft/saves') : []]);
     renderOld(old);
     $('reset-player').hidden = !saves.length;
     if (changed($('reset-player'), saves)) $('reset-player').player.replaceChildren(...saves.map((name) => new Option(name, name)));
@@ -481,6 +490,29 @@ async function loadResets() {
     $('reset-result').textContent = err.message;
   }
 }
+
+// Adresse zum Beitreten
+$('address').querySelector('button').addEventListener('click', async ({ currentTarget: button }) => {
+  try {
+    await navigator.clipboard.writeText(status.address);
+    button.textContent = t('Kopiert');
+  } catch {
+    // Manche Browser verbieten das Kopieren. Dann wenigstens markieren.
+    getSelection().selectAllChildren($('address').querySelector('b'));
+    return;
+  }
+  setTimeout(() => { button.textContent = t('Kopieren'); }, 2000);
+});
+$('address-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try {
+    await api('minecraft/address', { value: event.target.address.value.trim() });
+    $('address-result').textContent = t('Gespeichert.');
+    poll();
+  } catch (err) {
+    $('address-result').textContent = err.message;
+  }
+});
 
 // Server-Einstellungen
 let settings = [];
@@ -497,7 +529,7 @@ function settingRow({ id, label, hint, env, min, max, text, empty, options, togg
   if (toggle) input.setAttribute('role', 'switch');
   else input.value = value ?? '';
   input.name = id;
-  input.disabled = Boolean(fixed);
+  input.disabled = Boolean(fixed) || !can('settings-edit');
   if (fixed || hint) name.append(element('small', fixed ? t`Steht im Minecraft-Stack unter ${fixed}.` : t(hint)));
   row.append(...(toggle ? [input, name] : [name, input]));
   return row;
@@ -617,12 +649,13 @@ function accountRow(list, { name, rights: own }, open) {
   row.open = open;
   summary.append(element('small', t`${own.length} von ${list.length} Rechten`));
   const set = (next) => changeAccount({ name, rights: next }, t`Gespeichert für ${name}.`);
-  const rightRow = ({ id, label, hint }) => {
+  const rightRow = ({ id, label, hint, danger }) => {
     const line = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', t(label));
     Object.assign(input, { type: 'checkbox', checked: own.includes(id) });
     input.setAttribute('role', 'switch');
     input.dataset.id = id;
     input.addEventListener('change', () => set([...body.querySelectorAll('[role=switch]:checked')].map((node) => node.dataset.id)));
+    if (danger) text.append(' ', element('em', t('Vorsicht')));
     if (hint) text.append(element('small', t(hint)));
     line.append(input, text);
     return line;
@@ -646,7 +679,7 @@ function accountRow(list, { name, rights: own }, open) {
     if (await confirmAction(t`Konto „${name}“ löschen?`, t('Wer damit angemeldet ist, fliegt sofort raus.'), t('Löschen'))) changeAccount({ remove: name }, t`${name} ist gelöscht.`);
   });
   end.append(remove);
-  body.append(quick, ...list.filter(({ danger }) => !danger).map(rightRow), element('h3', t('Vorsicht, damit geht viel kaputt')), ...list.filter(({ danger }) => danger).map(rightRow), form, end);
+  body.append(quick, ...Object.entries(Object.groupBy(list, ({ group }) => group)).flatMap(([group, rights]) => [element('h3', t(group)), ...rights.map(rightRow)]), form, end);
   row.append(summary, body);
   return row;
 }
@@ -665,7 +698,7 @@ $('account-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.target, name = form.elements.name.value.trim();
   fresh = true;
-  if (await changeAccount({ create: true, name, password: form.elements.password.value, rights: ['start', 'stop', 'map'] }, t`${name} ist angelegt. Stell oben ein, was das Konto darf.`)) form.reset();
+  if (await changeAccount({ create: true, name, password: form.elements.password.value, rights: ['start', 'restart', 'shutdown', 'map'] }, t`${name} ist angelegt. Stell oben ein, was das Konto darf.`)) form.reset();
   fresh = false;
 });
 
@@ -871,7 +904,7 @@ function renderSide() {
   back.addEventListener('click', () => { selection = null; renderSide(); });
   actions.append(back);
 
-  const saving = (where) => can('places') ? [saveForm(where, result)] : [], bringing = (action) => can('control') ? [bringForm(online, action, result)] : [];
+  const saving = (where) => can('places') ? [saveForm(where, result)] : [], bringing = (action) => can('teleport') ? [bringForm(online, action, result)] : [];
   if (spot) {
     side.replaceChildren(element('p', `X ${spot.x}, Z ${spot.z}`, 'title'), ...saving(spot), ...bringing({ action: 'spot', ...spot }), result, actions);
   } else if (place) {
@@ -882,16 +915,16 @@ function renderSide() {
     if (can('places')) actions.append(remove);
     side.replaceChildren(element('p', place.name, 'title'), element('p', `${DIMENSIONS[place.dimension]}, X ${place.x}, Y ${place.y}, Z ${place.z}`, 'muted'), ...bringing({ action: 'place', value: place.id }), result, actions);
   } else if (player) {
-    const open = element('button', can('control') ? t('Steuern') : t('Inventar ansehen'), 'primary'), title = element('p', '', 'title');
+    const open = element('button', can(...CONTROL_RIGHTS) ? t('Steuern') : t('Inventar ansehen'), 'primary'), title = element('p', '', 'title');
     title.append(faceCanvas(player), player);
     open.addEventListener('click', () => openControl(player));
-    if (can('control', 'inventory')) actions.prepend(open);
+    if (can('inventory', ...CONTROL_RIGHTS)) actions.prepend(open);
     side.replaceChildren(title, actions, ...saving({ player }), result);
   } else {
     side.replaceChildren(
       element('p', t('Orte'), 'title'),
       mapData.places.length ? placeList() : element('p', t('Noch keine Orte gespeichert.'), 'muted'),
-      !can('places', 'control') ? '' : element('p', t('Tippe auf die Karte, um einen Ort zu speichern oder jemanden hinzubringen.'), 'muted'),
+      !can('places', 'teleport') ? '' : element('p', t('Tippe auf die Karte, um einen Ort zu speichern oder jemanden hinzubringen.'), 'muted'),
     );
   }
 }
@@ -899,12 +932,13 @@ function renderSide() {
 // Fenster zum Steuern eines Spielers, für Abwesende nur mit dem Inventar
 let controlled;
 function openControl(name) {
-  if (!can('control', 'inventory')) return;
+  const steer = can(...CONTROL_RIGHTS) && status.players.includes(name) && status.state === 'online';
+  if (!steer && !can('inventory')) return;
   controlled = name;
   const others = status.players.filter((player) => player !== name);
   $('control-name').replaceChildren(faceCanvas(name), name);
   $('control-result').textContent = '';
-  $('online-only').hidden = !can('control') || !status.players.includes(name) || status.state !== 'online';
+  $('online-only').hidden = !steer;
   const fill = (kind, options) => {
     const form = document.querySelector(`form[data-control=${kind}]`);
     form.hidden = !options.length;
@@ -912,7 +946,7 @@ function openControl(name) {
   };
   fill('teleport', others.map((player) => new Option(t`Zu ${player}`, player)));
   fill('place', mapData.places.map((place) => new Option(place.name, place.id)));
-  $('inventory').replaceChildren(element('p', t('Inventar wird geladen …'), 'muted'));
+  $('inventory').replaceChildren(...(can('inventory') ? [element('p', t('Inventar wird geladen …'), 'muted')] : []));
   if (!$('control').open) $('control').showModal();
   loadInventory(name);
 }
@@ -933,6 +967,7 @@ const describe = ({ id, count, name, damage, enchantments = [] }) => [
 ].join(', ');
 
 async function loadInventory(name) {
+  if (!can('inventory')) return;
   const box = $('inventory');
   let data;
   try {
@@ -968,6 +1003,7 @@ async function loadInventory(name) {
   };
   const [x, y, z] = data.position;
   const place = element('button', t('Auf der Karte zeigen'));
+  place.hidden = !can('map', 'places');
   place.addEventListener('click', () => { $('control').close(); showOnMap({ dimension: data.dimension, x, z }); });
   const gear = element('div', '', 'slots gear');
   gear.append(...[['head', t('Kopf')], ['chest', t('Brust')], ['legs', t('Beine')], ['feet', t('Füße')], ['offhand', t('Zweite Hand')]].map(([key, label]) => slot(data.equipment[key], label)));
@@ -1219,7 +1255,8 @@ function renderEntry() {
   $('files-note').textContent = [locked, note].filter(Boolean).map(t).join(' ');
   $('folder').hidden = !entries;
   $('folder-tools').hidden = Boolean(locked);
-  $('world-upload').hidden = Boolean(here);
+  // Dafür braucht es alle drei: hochladen, den Zwischenordner wegräumen und die Welt tauschen.
+  $('world-upload').hidden = Boolean(here) || !['files-write', 'files-delete', 'reset-world'].every((id) => can(id));
   $('remove-all').hidden = !entries?.some(removable);
   $('editor').hidden = Boolean(entries);
   $('entry-tools').hidden = !here || Boolean(locked);
@@ -1232,7 +1269,8 @@ function renderEntry() {
       button.append(iconCanvas(folder ? 'files' : 'logs'), element('b', name), element('small', folder ? t('Ordner') : `${size < 1024 ? t`${size} Byte` : size < 2 ** 20 ? `${Math.ceil(size / 1024)} KB` : megabytes(size)}, ${new Date(time).toLocaleDateString(locale)}`));
       button.addEventListener('click', () => openPath(inside(here, name)));
       row.append(button);
-      if (!fixed || (!here && (name === 'world' || name.startsWith('vorher-')))) {
+      const whole = !here && (name === 'world' || name.startsWith('vorher-'));
+      if (whole ? can('reset-world') : !fixed && can('files-delete')) {
         const remove = element('button', t('Löschen'), 'danger');
         remove.setAttribute('aria-label', t`„${name}“ löschen`);
         remove.addEventListener('click', () => removeEntry(item));
@@ -1245,7 +1283,7 @@ function renderEntry() {
   }
   editor.hidden = text === null;
   editor.value = text ?? '';
-  editor.readOnly = !editable;
+  editor.readOnly = !editable || !can('files-write');
   editor.scrollTop = 0;
   $('file-save').hidden = !editable;
   $('file-download').href = `/api/${fileUrl(here)}`;
@@ -1420,15 +1458,26 @@ function toggleRcon() {
 $('hide-rcon').addEventListener('change', toggleRcon);
 toggleRcon();
 
-function openLog() {
-  logSource?.close();
-  const source = logSource = new EventSource(`/api/minecraft/${can('console') ? 'logs' : 'chat'}`);
+function closeLogs() {
+  for (const source of logSources) source.close();
+  logSources = [];
+}
+// Im ganzen Log steckt der Chat schon drin. Wer das nicht lesen darf, bekommt Chat und Start einzeln.
+function openLogs() {
+  closeLogs();
+  if (can('console-read', 'console')) return listen('logs', ['log', 'chat']);
+  if (can('chat-read', 'chat-write', 'chat-big')) listen('chat', ['chat']);
+  if (can('console-start')) listen('startlog', ['log']);
+}
+function listen(route, boxes) {
+  const source = new EventSource(`/api/minecraft/${route}`);
+  logSources.push(source);
   // Nach jedem Verbinden schickt der Server die letzten Zeilen neu.
   let connected = Infinity;
-  source.onopen = () => { connected = Date.now(); $('log').replaceChildren(); $('chat').replaceChildren(); };
+  source.onopen = () => { connected = Date.now(); for (const id of boxes) $(id).replaceChildren(); };
   source.onmessage = (event) => {
-    addLine(event.data);
-    const chat = chatEvent(event.data);
+    if (boxes.includes('log')) addLine(event.data);
+    const chat = boxes.includes('chat') && chatEvent(event.data);
     if (!chat) return;
     addChat(chat);
     if (Date.now() - connected < REPLAY_MS) return;
@@ -1437,7 +1486,11 @@ function openLog() {
   };
   source.onerror = () => {
     if (source.readyState !== EventSource.CLOSED) return;
-    setTimeout(() => { if (source === logSource && !$('panel').hidden) openLog(); }, POLL_MS);
+    setTimeout(() => {
+      if (!logSources.includes(source) || $('panel').hidden) return;
+      logSources = logSources.filter((other) => other !== source);
+      listen(route, boxes);
+    }, POLL_MS);
   };
 }
 

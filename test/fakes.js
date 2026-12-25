@@ -20,7 +20,7 @@ const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1'
 const varint = (n) => { const out = []; do { out.push((n & 127) | (n > 127 ? 128 : 0)); n >>>= 7; } while (n); return Buffer.from(out); };
 
 export async function startFakes({ password, radius }) {
-  const world = { running: true, env: ['RCON_PASSWORD=geheim', 'MAX_PLAYERS=10'], backupPaused: null, breaksOnStart: false, ignoresStop: false, commands: [], requests: [], logClients: new Set(), actionDelay: 50, rconConnections: 0, ticks: 11 * 24_000 + 8500, difficulty: 'Easy', rules: { keep_inventory: 'true' }, weather: 'clear', gameTime: 5000, chest: false, positions: { Alex_01: ['overworld', 60.5, 71, -35.2], Steve: ['overworld', -12.5, 72, 18.9] }, deaths: { Steve: '{pos: [I; 12, 64, -30], dimension: "minecraft:the_nether"}' } };
+  const world = { running: true, boot: '', startedAt: new Date(Date.now() - 5e6), env: ['RCON_PASSWORD=geheim', 'MAX_PLAYERS=10'], backupPaused: null, breaksOnStart: false, ignoresStop: false, commands: [], requests: [], logClients: new Set(), actionDelay: 50, rconConnections: 0, ticks: 11 * 24_000 + 8500, difficulty: 'Easy', rules: { keep_inventory: 'true' }, weather: 'clear', gameTime: 5000, chest: false, positions: { Alex_01: ['overworld', 60.5, 71, -35.2], Steve: ['overworld', -12.5, 72, 18.9] }, deaths: { Steve: '{pos: [I; 12, 64, -30], dimension: "minecraft:the_nether"}' } };
 
   const root = mkdtempSync(join(tmpdir(), 'panel-welt-'));
   const dataDir = join(root, 'data'), backupDir = join(root, 'backups');
@@ -123,7 +123,7 @@ export async function startFakes({ password, radius }) {
   const docker = createServer((req, res) => {
     world.requests.push(`${req.method} ${req.url}`);
     const path = req.url.replace('/containers/minecraft/', '');
-    if (path === 'json') return res.end(JSON.stringify({ Config: { Env: world.env }, State: { Running: world.running, StartedAt: new Date(Date.now() - 5e6) } }));
+    if (path === 'json') return res.end(JSON.stringify({ Config: { Env: world.env }, State: { Running: world.running, StartedAt: world.startedAt } }));
     if (path.startsWith('stats')) {
       return res.end(JSON.stringify({
         cpu_stats: { cpu_usage: { total_usage: 300 }, system_cpu_usage: 2000 },
@@ -132,6 +132,7 @@ export async function startFakes({ password, radius }) {
       }));
     }
     if (path.startsWith('logs')) {
+      res.write(world.boot);
       res.write('[12:00:00] [Server thread/INFO]: \x1b[32mDone (4.2s)!\x1b[0m\r\n[12:00:01] [Server thread/WARN]: Can\'t keep up!\r\n[12:00:02] [Server thread/ERROR]: <b>Beispiel</b>\r\n[12:01:10] [Server thread/INFO]: System chat: Steve joined the game\r\n[12:02:31] [Server thread/INFO]: System chat: Alex_01 joined the game\r\n[12:03:05] [Server thread/INFO]: <Steve> Hat jemand Eisen übrig?\r\n[12:03:20] [Server thread/INFO]: [Not Secure] <Alex_01> ja, liegt in der Truhe\r\n[12:09:44] [Server thread/INFO]: System chat: Alex_01 has made the advancement [Stone Age]\r\n[12:15:02] [Server thread/INFO]: System chat: Steve was blown up by Creeper\r\n[12:15:09] [Server thread/INFO]: <Steve> <b>nein</b>\r\n[12:15:30] [RCON Listener #1/INFO]: Thread RCON Client /172.18.0.4 started\r\n[12:15:30] [RCON Client /172.18.0.4 #2/INFO]: Thread RCON Client /172.18.0.4 shutting down\r\n');
       world.logClients.add(res);
       res.on('close', () => world.logClients.delete(res));
@@ -140,6 +141,7 @@ export async function startFakes({ password, radius }) {
     if (req.method === 'POST' && ['start', 'stop', 'restart'].includes(path)) {
       return setTimeout(() => {
         if (path === 'stop' ? !world.ignoresStop : !world.breaksOnStart) world.running = path !== 'stop';
+        if (path !== 'stop') world.startedAt = new Date();
         if (world.running && !existsSync(join(dataDir, 'world', 'level.dat'))) writeWorld(dataDir, 2);
         res.writeHead(204).end();
       }, world.actionDelay);

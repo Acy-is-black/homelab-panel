@@ -45,7 +45,7 @@ export function createPanel({ dataDir, modules }) {
   // Offene Datenströme je Konto, damit sie enden, sobald sich die Rechte ändern.
   const open = new Map();
 
-  const accounts = () => ({ rights: RIGHTS.map(({ id, label, hint, danger }) => ({ id, label, hint, danger })), accounts: auth.accounts() });
+  const accounts = () => ({ rights: RIGHTS.map(({ id, group, label, hint, danger }) => ({ id, group, label, hint, danger })), accounts: auth.accounts() });
   async function changeAccount({ remove, ...change }) {
     const name = remove ?? await auth.saveAccount(change);
     if (remove !== undefined) auth.removeAccount(remove);
