@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 // Verständliche Namen, erkannt am Image. Alles andere heißt wie sein Container.
 const KNOWN = {
   adguardhome: ['AdGuard', 'Werbeblocker'],
@@ -30,7 +32,7 @@ export function mergeApps(programs, addresses, own) {
     });
     for (const a of mine) left.delete(a);
     const kind = Object.keys(KNOWN).find((key) => program.image.includes(key));
-    const [name, role] = KNOWN[kind] ?? [title(program.name)];
+    const [name, role] = KNOWN[kind]?.map(t) ?? [title(program.name)];
     return { key: `p:${program.name}`, name, role, kind, program, addresses: mine };
   });
   const rest = [...left].filter((a) => a !== self).map((a) => ({ key: `a:${a.id}`, name: title(a.domains[0].split('.')[0]), addresses: [a] }));

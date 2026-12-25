@@ -1,4 +1,5 @@
 // Interaktive Karte: verschieben, zoomen, Orte und Spieler anklicken. Die Kacheln zeichnet der Server aus der echten Welt.
+import { t } from './i18n.js';
 import { faceCanvas } from './scene.js';
 
 const REGION = 512;
@@ -123,7 +124,7 @@ export function createMapView(box, { onPick }) {
       ...(data.event?.goal && data.event.goal.dimension === dimension ? [marker('goal', data.event.goal, (node) => {
         node.classList.add('goal');
         node.append(document.createElement('i'));
-        label(node, 'Ziel');
+        label(node, t('Ziel'));
       }, () => {})] : []),
     ]);
     for (const [key, { node }] of markers) {

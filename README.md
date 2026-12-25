@@ -57,6 +57,7 @@ Portainer → **Stacks → panel → Editor → Update the stack**, dabei **Re-p
 Hat sich `compose.yaml` geändert, vorher auch den Text im Editor ersetzen.
 
 ## Gut zu wissen
+- **Sprache**: Die Taste „EN“ oben (auf der Anmeldeseite „English“) stellt das Panel auf Englisch um, „DE“ zurück. Jeder Browser merkt sich seine Wahl. Ansagen im Spiel bleiben deutsch.
 - **Werbeblocker**: Die Pause dauert 10 Minuten und endet von selbst. „Sperren“ und „Freigeben“ ändern die eigenen Filterregeln in AdGuard Home, andere Regeln dort bleiben.
 - **Programme**: AdGuard Home, Nginx Proxy Manager und Portainer lassen sich nur neu starten, nicht stoppen, sonst käme man nicht mehr ins Panel. Minecraft und sein Backup bedienst du im Feld „Minecraft“.
 - **Adressen**: Das Panel ordnet sie den Programmen über Port oder Containername zu. Eine neue Adresse übernimmt Zertifikat und Zugriffsliste einer vorhandenen mit derselben Endung. Löschen geht nur im Nginx Proxy Manager.
@@ -104,5 +105,7 @@ npm run demo
 ```
 
 Der Workflow „Echter Server“ (GitHub → Actions, von Hand starten) prüft das Panel gegen ein echtes Minecraft.
+
+Neue Texte stehen auf Deutsch im Code (`t('Text')`), die englische Fassung kommt in `public/i18n.js`. Fehlt sie, schlägt `npm test` an.
 
 Die Demo läuft mit einem nachgebauten Server auf http://localhost:8080. Jeder Dienst ist eine Datei in `src/modules/` und wird in `src/server.js` unter `modules` eingetragen.

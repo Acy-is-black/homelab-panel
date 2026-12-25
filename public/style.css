@@ -92,8 +92,8 @@ body:has(#login:not([hidden])) { --scene: 100dvh; }
 }
 .room { min-width: 0; padding: 1.5rem; background: var(--room); box-shadow: inset 0 8px 0 #0006; }
 
-header { position: absolute; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; max-width: 92rem; margin: auto; padding: 1rem 1.5rem; }
-header h1 { display: flex; align-items: center; gap: .6rem; min-height: 44px; padding: 0 .9rem 0 .6rem; background: #17130fe0; font-size: 1.05rem; }
+header { position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: .6rem; max-width: 92rem; margin: auto; padding: 1rem 1.5rem; }
+header h1 { display: flex; margin-right: auto; align-items: center; gap: .6rem; min-height: 44px; padding: 0 .9rem 0 .6rem; background: #17130fe0; font-size: 1.05rem; }
 
 #panel main {
   position: relative; display: grid; gap: 1.25rem; align-items: stretch; padding: 0 max(1.5rem, calc(50% - 44.5rem)) 3rem;
@@ -263,6 +263,7 @@ main[data-tab=settings] .room:not([data-area=settings], [data-area=accounts], [d
 [data-area=chat] { display: flex; flex-direction: column; }
 .chat { flex: 1 1 auto; height: max(20rem, 100dvh - 22rem); overflow-y: auto; padding: .75rem 1rem; background: var(--well); scrollbar-color: #66564a transparent; }
 .chat:empty::before { content: "Noch hat niemand etwas geschrieben."; color: var(--muted); }
+.chat:lang(en):empty::before { content: "Nobody has written anything yet."; }
 .chat p { display: flex; align-items: flex-start; gap: .7rem; padding: .3rem 0; }
 .chat p > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chat .face, .chat i { flex: none; width: 24px; height: 24px; }
@@ -301,6 +302,7 @@ main[data-tab=settings] .room:not([data-area=settings], [data-area=accounts], [d
 .log { flex: 1 1 22rem; height: max(22rem, 100dvh - 22rem); overflow-y: auto; padding: .9rem 1rem; background: var(--well); font: .84rem/1.6 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; white-space: pre-wrap; scrollbar-color: #66564a transparent; }
 .log.hide-rcon .rcon { display: none; }
 .log:empty::before { content: "Warte auf das Server-Log …"; color: var(--muted); }
+.log:lang(en):empty::before { content: "Waiting for the server log …"; }
 .log time { margin-right: .9em; color: #968a7c; }
 .log .warn { color: var(--sun); }
 .log .fail { color: var(--red); }
@@ -388,7 +390,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 @media (max-width: 759px) {
   :root { --scene: 15rem; }
   #tags { display: none; }
-  header { padding: .5rem .75rem; }
+  header { gap: .4rem; padding: .5rem .75rem; }
   #panel main { display: flex; flex-direction: column; gap: .75rem; min-height: calc(100dvh - var(--scene)); padding: 0 .75rem 5.25rem; }
   .sign { gap: .75rem; margin-top: -.5rem; padding: .85rem 1rem 1.1rem; }
   .sign .actions { width: 100%; flex-wrap: nowrap; }
@@ -432,4 +434,9 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 
 @media (prefers-reduced-motion: reduce) {
   .working::before, .marker.goal i, #tags i { animation: none; }
+}
+
+/* Schmales Handy: vom Namen bleibt das Zeichen, sonst passen die drei Tasten nicht daneben */
+@media (max-width: 480px) {
+  header h1 { gap: 0; padding: 0 .6rem; font-size: 0; }
 }

@@ -1,4 +1,6 @@
 // Gezeichnete Block-Welt: Kopfbild, Untergrund, Blockschrift, Figuren. Alles selbst gemalt, keine Grafiken von Mojang.
+import { t } from './i18n.js';
+
 const BLOCK = 8;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -16,12 +18,12 @@ const noise = (x, y = 0) => {
 // 5 × 7 Pixel je Buchstabe, jede Zahl ist eine Zeile.
 const GLYPHS = {
   A: [14, 17, 17, 31, 17, 17, 17], B: [30, 17, 17, 30, 17, 17, 30], C: [14, 17, 16, 16, 16, 17, 14],
-  D: [30, 17, 17, 17, 17, 17, 30], E: [31, 16, 16, 30, 16, 16, 31], G: [14, 17, 16, 23, 17, 17, 14],
+  D: [30, 17, 17, 17, 17, 17, 30], E: [31, 16, 16, 30, 16, 16, 31], F: [31, 16, 16, 30, 16, 16, 16], G: [14, 17, 16, 23, 17, 17, 14],
   H: [17, 17, 17, 31, 17, 17, 17], I: [7, 2, 2, 2, 2, 2, 7], K: [17, 18, 20, 24, 20, 18, 17],
   L: [16, 16, 16, 16, 16, 16, 31], M: [17, 27, 21, 21, 17, 17, 17], N: [17, 25, 21, 19, 17, 17, 17],
   O: [14, 17, 17, 17, 17, 17, 14], P: [30, 17, 17, 30, 16, 16, 16], R: [30, 17, 17, 30, 20, 18, 17],
   S: [15, 16, 16, 14, 1, 1, 30], T: [31, 4, 4, 4, 4, 4, 4], U: [17, 17, 17, 17, 17, 17, 14], V: [17, 17, 17, 17, 17, 10, 4],
-  W: [17, 17, 17, 21, 21, 27, 17], Z: [31, 1, 2, 4, 8, 16, 31], Ü: [17, 0, 17, 17, 17, 17, 14],
+  W: [17, 17, 17, 21, 21, 27, 17], Y: [17, 17, 10, 4, 4, 4, 4], Z: [31, 1, 2, 4, 8, 16, 31], Ü: [17, 0, 17, 17, 17, 17, 14],
 };
 
 function wordCells(word) {
@@ -244,7 +246,7 @@ export function createScene(canvas, tags, onPlayer) {
   const land = document.createElement('canvas');
   const landCtx = land.getContext('2d');
   let width = 0, height = 0, size = 4, light = .5, landLight = -1, visible = true, lastFrame = 0, frames = 0;
-  let view = { word: 'MOMENT', light: .5, busy: true, grass: false, players: [], form: null, ticks: null, flows: false, weather: 'clear' };
+  let view = { word: t('MOMENT'), light: .5, busy: true, grass: false, players: [], form: null, ticks: null, flows: false, weather: 'clear' };
   let ticksAt = 0, wet = 0;
   const effects = [];
   let word = wordCells(view.word), wordSince = performance.now();

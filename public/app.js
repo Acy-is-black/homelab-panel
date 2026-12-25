@@ -1,5 +1,6 @@
+import { english, locale, t } from './i18n.js';
 import { chatEvent } from './chat.js';
-import { ITEM_IDS, ITEM_LABELS, itemCanvas, itemLabel } from './items.js';
+import { englishItem, ITEM_IDS, ITEM_LABELS, itemCanvas, itemLabel } from './items.js';
 import { createMapView, PLACE_COLORS } from './map.js';
 import { blockHeading, createScene, faceCanvas, iconCanvas, paintGround, podiumCanvas } from './scene.js';
 
@@ -17,30 +18,30 @@ const HISTORY_MS = 10 * 60_000;
 // light: 0 = Nacht, 0.5 = Dämmerung, 1 = Tag
 const STATES = {
   online: { label: 'Online', word: 'ONLINE', light: 1 },
-  starting: { label: 'Startet …', word: 'STARTET', light: .5 },
-  offline: { label: 'Gestoppt', word: 'GESTOPPT', light: 0 },
-  unknown: { label: 'Nicht erreichbar', word: 'UNKLAR', light: .2 },
+  starting: { label: t('Startet …'), word: t('STARTET'), light: .5 },
+  offline: { label: t('Gestoppt'), word: t('GESTOPPT'), light: 0 },
+  unknown: { label: t('Nicht erreichbar'), word: t('UNKLAR'), light: .2 },
 };
 const ACTIONS = {
-  start: { label: 'Wird gestartet …', word: 'STARTET', light: .5 },
-  restart: { label: 'Wird neu gestartet …', word: 'NEUSTART', light: .5, title: 'Server neu starten?', yes: 'Neu starten' },
-  stop: { label: 'Wird gestoppt …', word: 'STOPPT', light: .35, title: 'Server stoppen?', yes: 'Stoppen' },
+  start: { label: t('Wird gestartet …'), word: t('STARTET'), light: .5 },
+  restart: { label: t('Wird neu gestartet …'), word: t('NEUSTART'), light: .5, title: t('Server neu starten?'), yes: t('Neu starten') },
+  stop: { label: t('Wird gestoppt …'), word: t('STOPPT'), light: .35, title: t('Server stoppen?'), yes: t('Stoppen') },
 };
 // Schritte beim Zurückspielen und Zurücksetzen
 const STEPS = {
-  backup: 'Backup wird gemacht …', check: 'Backup wird geprüft …', unpack: 'Welt wird ausgepackt …', stop: 'Server stoppt …',
-  swap: 'Welt wird getauscht …', start: 'Server startet …', undo: 'Alter Stand kommt zurück …',
+  backup: t('Backup wird gemacht …'), check: t('Backup wird geprüft …'), unpack: t('Welt wird ausgepackt …'), stop: t('Server stoppt …'),
+  swap: t('Welt wird getauscht …'), start: t('Server startet …'), undo: t('Alter Stand kommt zurück …'),
 };
-const COUNTDOWNS = { restart: 'Neustart in', stop: 'Stoppt in' };
+const COUNTDOWNS = { restart: t('Neustart in'), stop: t('Stoppt in') };
 const PLAYER_RIGHTS = { 'whitelist-add': 'whitelist', 'whitelist-remove': 'whitelist', op: 'op', deop: 'op', kick: 'kick', ban: 'kick', pardon: 'kick' };
 const PLAYER_ACTIONS = {
-  'whitelist-add': { label: 'Auf die Whitelist' },
-  'whitelist-remove': { label: 'Von der Whitelist nehmen', confirm: 'Der Spieler kann dann nicht mehr beitreten.' },
-  op: { label: 'Op geben', confirm: 'Ops dürfen im Spiel alle Befehle benutzen. Gib das nur Leuten, denen du vertraust.' },
-  deop: { label: 'Op nehmen' },
-  kick: { label: 'Kicken', confirm: 'Der Spieler wird getrennt, kann aber sofort wieder beitreten.' },
-  ban: { label: 'Sperren', confirm: 'Der Spieler wird getrennt und kann nicht mehr beitreten, bis du ihn entsperrst.', danger: true },
-  pardon: { label: 'Entsperren' },
+  'whitelist-add': { label: t('Auf die Whitelist') },
+  'whitelist-remove': { label: t('Von der Whitelist nehmen'), confirm: t('Der Spieler kann dann nicht mehr beitreten.') },
+  op: { label: t('Op geben'), confirm: t('Ops dürfen im Spiel alle Befehle benutzen. Gib das nur Leuten, denen du vertraust.') },
+  deop: { label: t('Op nehmen') },
+  kick: { label: t('Kicken'), confirm: t('Der Spieler wird getrennt, kann aber sofort wieder beitreten.') },
+  ban: { label: t('Sperren'), confirm: t('Der Spieler wird getrennt und kann nicht mehr beitreten, bis du ihn entsperrst.'), danger: true },
+  pardon: { label: t('Entsperren') },
 };
 
 let needsSetup = false;
@@ -56,9 +57,9 @@ let countdownEnd = 0;
 const scene = createScene($('scene'), $('tags'), (name) => openControl(name));
 
 async function request(path, options) {
-  const res = await fetch(`/api/${path}`, options).catch(() => { throw new Error('Das Panel antwortet nicht. Es wird automatisch weiter versucht.'); });
+  const res = await fetch(`/api/${path}`, options).catch(() => { throw new Error(t('Das Panel antwortet nicht. Es wird automatisch weiter versucht.')); });
   if (res.status === 401 && path.includes('/')) showLogin();
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Fehler ${res.status}`);
+  if (!res.ok) throw new Error(t((await res.json().catch(() => ({}))).error ?? `Fehler ${res.status}`));
   return res;
 }
 const api = async (path, body) => (await request(path, body && {
@@ -72,23 +73,23 @@ function showLogin() {
   logSource?.close();
   $('panel').hidden = true;
   $('login').hidden = false;
-  $('login-title').textContent = needsSetup ? 'Panel einrichten' : 'Anmelden';
-  $('login-button').textContent = needsSetup ? 'Passwort festlegen' : 'Anmelden';
+  $('login-title').textContent = needsSetup ? t('Panel einrichten') : t('Anmelden');
+  $('login-button').textContent = needsSetup ? t('Passwort festlegen') : t('Anmelden');
   $('login-hint').hidden = $('code-field').hidden = !needsSetup;
   $('name-field').hidden = needsSetup;
-  scene({ word: needsSetup ? 'EINRICHTEN' : 'ANMELDEN', light: .5, busy: false, grass: false, players: [], form: $('login-form') });
+  scene({ word: needsSetup ? t('EINRICHTEN') : t('ANMELDEN'), light: .5, busy: false, grass: false, players: [], form: $('login-form') });
   $('login-form').code.required = needsSetup;
   $('login-form').password.autocomplete = needsSetup ? 'new-password' : 'current-password';
   if (!isSecureContext) {
     $('login-button').disabled = true;
-    $('login-error').textContent = 'Bitte öffne das Panel über https://, sonst ginge dein Passwort unverschlüsselt durchs Netz.';
+    $('login-error').textContent = t('Bitte öffne das Panel über https://, sonst ginge dein Passwort unverschlüsselt durchs Netz.');
   }
 }
 
 function showPanel() {
   $('login').hidden = true;
   $('panel').hidden = false;
-  scene({ word: 'MOMENT', busy: true, form: null });
+  scene({ word: t('MOMENT'), busy: true, form: null });
   for (const node of document.querySelectorAll('[data-right]')) node.classList.toggle('denied', !can(...node.dataset.right.split(' ')));
   poll();
   if (can('console', 'chat')) openLog();
@@ -102,7 +103,7 @@ $('login-form').addEventListener('submit', async (event) => {
   const button = $('login-button'), label = button.textContent;
   $('login-error').textContent = '';
   button.disabled = true;
-  button.textContent = 'Einen Moment …';
+  button.textContent = t('Einen Moment …');
   try {
     await api(needsSetup ? 'setup' : 'login', { code: form.code.value, name: form.elements.name.value, password: form.password.value });
     // Neu laden statt umschalten: Nach einem Panel-Update wäre hier sonst noch die alte Oberfläche offen.
@@ -146,30 +147,30 @@ function showProblems(list) {
   if ($('problems').textContent !== list.join('\n')) $('problems').textContent = list.join('\n');
 }
 
-const megabytes = (bytes) => `${(bytes / 2 ** 20).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
-const gigabytes = (bytes) => (bytes / 2 ** 30).toLocaleString('de-DE', { maximumFractionDigits: 1 });
+const megabytes = (bytes) => `${(bytes / 2 ** 20).toLocaleString(locale, { maximumFractionDigits: 1 })} MB`;
+const gigabytes = (bytes) => (bytes / 2 ** 30).toLocaleString(locale, { maximumFractionDigits: 1 });
 
 function duration(since) {
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(since)) / 60000));
   const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
-  return days ? `${days} T ${hours} Std` : hours ? `${hours} Std${minutes % 60 ? ` ${minutes % 60} Min` : ''}` : `${minutes} Min`;
+  return days ? t`${days} T ${hours} Std` : hours ? t`${hours} Std${minutes % 60 ? t` ${minutes % 60} Min` : ''}` : t`${minutes} Min`;
 }
 
 function render() {
   const { state, busy, game, stats, startedAt, problems } = status;
-  const { label, word, light } = status.job ? { label: STEPS[status.job.step], word: 'UMBAU', light: .35 } : busy ? ACTIONS[busy] : STATES[state];
+  const { label, word, light } = status.job ? { label: STEPS[status.job.step], word: t('UMBAU'), light: .35 } : busy ? ACTIONS[busy] : STATES[state];
   const working = Boolean(busy) || state === 'starting';
-  showProblems(problems);
+  showProblems(problems.map(t));
   // Solange der Server läuft, zeigt der Himmel die Uhrzeit und das Wetter im Spiel.
   if (state !== 'online' || busy) scene({ ticks: null, weather: 'clear' });
   scene({ word, light, busy: working, grass: word === 'ONLINE', players: status.players });
   if ($('state').textContent !== label) $('state').textContent = label;
   $('state').dataset.state = busy ? 'busy' : state;
   $('working').hidden = !working;
-  $('uptime').textContent = startedAt && !busy ? `seit ${duration(startedAt)}` : '';
+  $('uptime').textContent = startedAt && !busy ? t`seit ${duration(startedAt)}` : '';
   $('motd').textContent = game ? [game.motd, `Version ${game.version}`].filter(Boolean).join(' · ') : '';
 
-  $('count').textContent = game ? `${game.online} von ${game.max} online` : !can('whitelist', 'kick', 'op') ? '' : 'Verwalten geht, sobald der Server läuft.';
+  $('count').textContent = game ? t`${game.online} von ${game.max} online` : !can('whitelist', 'kick', 'op') ? '' : t('Verwalten geht, sobald der Server läuft.');
   samples.push({ time: Date.now(), cpu: stats?.cpuPercent, ram: stats?.memory, ramLimit: stats?.memoryLimit });
   while (samples[0].time < Date.now() - HISTORY_MS) samples.shift();
   for (const draw of charts) draw();
@@ -224,12 +225,12 @@ function createChart(id, name) {
   const reading = element('p', '', 'reading'), plot = element('div', '', 'plot'), axis = element('p', '', 'axis');
   const top = element('span', '', 'top'), dot = element('i', ''), empty = element('em', '');
   reading.append(element('span', name), value);
-  axis.append(element('span', 'vor 10 Min'), when, element('span', 'jetzt'));
+  axis.append(element('span', t('vor 10 Min')), when, element('span', t('jetzt')));
   plot.append(svg, top, dot, empty);
   $(id).append(reading, plot, axis);
   plot.tabIndex = 0;
   plot.setAttribute('role', 'slider');
-  plot.setAttribute('aria-label', `Verlauf ${name}, mit den Pfeiltasten ablesen`);
+  plot.setAttribute('aria-label', t`Verlauf ${name}, mit den Pfeiltasten ablesen`);
   plot.setAttribute('aria-valuemin', 0);
   let picked = null;
 
@@ -248,13 +249,13 @@ function createChart(id, name) {
     dot.hidden = !point;
     if (point) { dot.style.left = `${x(point)}%`; dot.style.top = `${y(point)}%`; }
     value.textContent = point ? chart.text(point[id]) : '–';
-    if (id === 'ram' && point) value.append(element('small', ` von ${gigabytes(point.ramLimit)} GB`));
-    when.textContent = picked ? `${new Date(picked.time).toLocaleTimeString('de-DE')} Uhr` : '';
+    if (id === 'ram' && point) value.append(element('small', t` von ${gigabytes(point.ramLimit)} GB`));
+    when.textContent = picked ? t`${new Date(picked.time).toLocaleTimeString(locale)} Uhr` : '';
     top.textContent = known.length ? chart.text(max) : '';
-    empty.textContent = known.length > 1 ? '' : running ? 'Verlauf sammelt sich …' : 'Keine Werte, der Server läuft nicht.';
+    empty.textContent = known.length > 1 ? '' : running ? t('Verlauf sammelt sich …') : t('Keine Werte, der Server läuft nicht.');
     plot.setAttribute('aria-valuemax', Math.max(0, known.length - 1));
     plot.setAttribute('aria-valuenow', Math.max(0, known.indexOf(point)));
-    plot.setAttribute('aria-valuetext', point ? `${value.textContent} ${when.textContent}` : 'keine Werte');
+    plot.setAttribute('aria-valuetext', point ? `${value.textContent} ${when.textContent}` : t('keine Werte'));
   }
   plot.addEventListener('pointermove', (event) => {
     const { left, width } = plot.getBoundingClientRect();
@@ -273,7 +274,7 @@ function createChart(id, name) {
   });
   return draw;
 }
-const charts = [createChart('cpu', 'Prozessor'), createChart('ram', 'Arbeitsspeicher')];
+const charts = [createChart('cpu', t('Prozessor')), createChart('ram', t('Arbeitsspeicher'))];
 
 function element(tag, text, className = '') {
   const node = document.createElement(tag);
@@ -311,17 +312,17 @@ function renderPlayers() {
     row.open = open.has(name);
     const summary = element(plain ? 'div' : 'summary', ''), who = element('div', '', 'who');
     who.append(element('b', name));
-    who.append(online.includes(name) ? element('span', 'Online', 'online') : element('span', 'Nicht da'));
+    who.append(online.includes(name) ? element('span', 'Online', 'online') : element('span', t('Nicht da')));
     if (ops.includes(name)) who.append(element('span', 'Op'));
-    if (banned.includes(name)) who.append(element('span', 'Gesperrt', 'ban'));
-    else if (!whitelist.includes(name)) who.append(element('span', 'Nicht auf der Whitelist'));
+    if (banned.includes(name)) who.append(element('span', t('Gesperrt'), 'ban'));
+    else if (!whitelist.includes(name)) who.append(element('span', t('Nicht auf der Whitelist')));
     summary.append(faceCanvas(name), who);
     if (plain) {
       row.append(summary);
       return row;
     }
     if (can('control', 'inventory')) {
-      const control = online.includes(name) && can('control') ? element('button', 'Steuern', 'primary') : element('button', 'Inventar ansehen');
+      const control = online.includes(name) && can('control') ? element('button', t('Steuern'), 'primary') : element('button', t('Inventar ansehen'));
       control.addEventListener('click', () => openControl(name));
       actions.append(control);
     }
@@ -357,26 +358,26 @@ $('player-form').addEventListener('submit', async (event) => {
 function renderBackups() {
   const { backups, state } = status;
   $('backup').disabled = !backups || backups.running || state !== 'online';
-  $('backup').textContent = backups?.running ? 'Backup läuft …' : 'Backup jetzt';
+  $('backup').textContent = backups?.running ? t('Backup läuft …') : t('Backup jetzt');
   $('backup-working').hidden = !backups?.running;
-  $('last-backup').textContent = backups?.files.length ? `Letztes Backup vor ${duration(backups.files[0].time)}` : '';
+  $('last-backup').textContent = backups?.files.length ? t`Letztes Backup vor ${duration(backups.files[0].time)}` : '';
   $('no-backups').hidden = !backups || backups.files.length > 0;
   if (!changed($('backups'), backups)) return;
   $('backups').replaceChildren(...(backups?.files ?? []).map(({ name, size, time }, index) => {
     const item = document.createElement('li');
     item.append(
-      element('span', new Date(time).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })),
+      element('span', new Date(time).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })),
       element('span', megabytes(size), 'muted'),
     );
     if (!index && backups.running) return item;
-    const link = element('a', 'Laden', 'button');
+    const link = element('a', t('Laden'), 'button');
     link.href = `/api/minecraft/download?file=${encodeURIComponent(name)}`;
     link.download = name;
-    const when = item.firstChild.textContent, back = element('button', 'Zurückspielen');
-    link.setAttribute('aria-label', `Backup vom ${when} herunterladen`);
-    back.setAttribute('aria-label', `Backup vom ${when} zurückspielen`);
+    const when = item.firstChild.textContent, back = element('button', t('Zurückspielen'));
+    link.setAttribute('aria-label', t`Backup vom ${when} herunterladen`);
+    back.setAttribute('aria-label', t`Backup vom ${when} zurückspielen`);
     back.disabled = !ready();
-    back.addEventListener('click', () => reset('Backup zurückspielen?', `Die Welt wird wieder so wie am ${when}. Alles, was danach gebaut wurde, ist dann weg.`, 'Zurückspielen', { kind: 'restore', file: name }));
+    back.addEventListener('click', () => reset(t('Backup zurückspielen?'), t`Die Welt wird wieder so wie am ${when}. Alles, was danach gebaut wurde, ist dann weg.`, 'Zurückspielen', { kind: 'restore', file: name }));
     // Im Backup stehen auch Passwörter, deshalb lädt es nur der Besitzer herunter.
     if (!rights) item.append(link);
     if (can('reset')) item.append(back);
@@ -420,13 +421,13 @@ $('confirm-input').addEventListener('keydown', (event) => {
   $('confirm-yes').click();
 });
 
-// Zurückspielen und Zurücksetzen
+// Zurückspielen und Zurücksetzen. Der Server erwartet das deutsche Bestätigungswort, eintippen muss man es in der eingestellten Sprache.
 async function reset(title, text, word, body) {
-  const online = status.state === 'online' && status.players.length ? `Gerade online: ${status.players.join(', ')}. Alle werden getrennt. ` : '';
-  if (!await confirmAction(title, `${online}${text} Vorher wird ein Backup gemacht.`, title.replace('?', ''), undefined, word)) return false;
+  const online = status.state === 'online' && status.players.length ? t`Gerade online: ${status.players.join(', ')}. Alle werden getrennt. ` : '';
+  if (!await confirmAction(title, t`${online}${text} Vorher wird ein Backup gemacht.`, title.replace('?', ''), undefined, body.kind === 'player' ? word : t(word))) return false;
   $('reset-result').textContent = '';
   try {
-    await api('minecraft/reset', { ...body, confirm: $('confirm-input').value });
+    await api('minecraft/reset', { ...body, confirm: word });
     scrollTo({ top: 0 });
   } catch (err) {
     $('reset-result').textContent = err.message;
@@ -437,9 +438,9 @@ async function reset(title, text, word, body) {
   return true;
 }
 const RESETS = {
-  nether: ['Nether zurücksetzen?', 'Alles, was im Nether gebaut wurde, verschwindet, auch Portale auf der Nether-Seite. Wer gerade dort ist, sollte vorher nach Hause gehen.', 'Nether'],
-  end: ['Ende zurücksetzen?', 'Alles, was im Ende gebaut wurde, verschwindet. Wer gerade dort ist, sollte vorher nach Hause gehen.', 'Ende'],
-  world: ['Neue Welt anfangen?', 'Alle Bauten, Inventare, Erfolge, Spielregeln und die Orte auf der Karte fangen von vorn an. Whitelist und Ops bleiben.', 'Neue Welt'],
+  nether: [t('Nether zurücksetzen?'), t('Alles, was im Nether gebaut wurde, verschwindet, auch Portale auf der Nether-Seite. Wer gerade dort ist, sollte vorher nach Hause gehen.'), 'Nether'],
+  end: [t('Ende zurücksetzen?'), t('Alles, was im Ende gebaut wurde, verschwindet. Wer gerade dort ist, sollte vorher nach Hause gehen.'), 'Ende'],
+  world: [t('Neue Welt anfangen?'), t('Alle Bauten, Inventare, Erfolge, Spielregeln und die Orte auf der Karte fangen von vorn an. Whitelist und Ops bleiben.'), 'Neue Welt'],
 };
 for (const button of document.querySelectorAll('[data-reset]')) {
   button.addEventListener('click', () => reset(...RESETS[button.dataset.reset], { kind: button.dataset.reset }));
@@ -447,20 +448,20 @@ for (const button of document.querySelectorAll('[data-reset]')) {
 $('reset-player').addEventListener('submit', (event) => {
   event.preventDefault();
   const player = event.target.player.value;
-  reset(`${player} zurücksetzen?`, `${player} verliert Inventar, Endertruhe, Level, Erfolge und Statistik und fängt am Startpunkt an. Bauten bleiben.`, player, { kind: 'player', player });
+  reset(t`${player} zurücksetzen?`, t`${player} verliert Inventar, Endertruhe, Level, Erfolge und Statistik und fängt am Startpunkt an. Bauten bleiben.`, player, { kind: 'player', player });
 });
 
-const OLD = { nether: 'Nether', end: 'Ende', world: 'Welt vor „Neue Welt“', player: 'Spieler', restore: 'Welt vor dem Zurückspielen', upload: 'Welt vor dem Hochladen' };
+const OLD = { nether: 'Nether', end: t('Ende'), world: t('Welt vor „Neue Welt“'), player: t('Spieler'), restore: t('Welt vor dem Zurückspielen'), upload: t('Welt vor dem Hochladen') };
 function renderOld(list) {
   $('old-worlds').hidden = !list.length;
   $('old-worlds').querySelector('ul').replaceChildren(...list.map(({ name, kind, time, size }) => {
-    const row = element('li', ''), text = element('span', OLD[kind]), remove = element('button', 'Löschen', 'danger');
-    text.append(element('small', `${new Date(time).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })}, ${megabytes(size)}`));
+    const row = element('li', ''), text = element('span', OLD[kind]), remove = element('button', t('Löschen'), 'danger');
+    text.append(element('small', `${new Date(time).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}, ${megabytes(size)}`));
     remove.disabled = !ready();
     remove.addEventListener('click', async () => {
-      if (!await confirmAction(`„${OLD[kind]}“ löschen?`, 'Diese alte Kopie wird endgültig gelöscht. Die jetzige Welt und die Backups bleiben.', 'Löschen', undefined, 'Löschen')) return;
+      if (!await confirmAction(t`„${OLD[kind]}“ löschen?`, t('Diese alte Kopie wird endgültig gelöscht. Die jetzige Welt und die Backups bleiben.'), t('Löschen'), undefined, t('Löschen'))) return;
       try {
-        renderOld(await api('minecraft/old', { name, confirm: $('confirm-input').value }));
+        renderOld(await api('minecraft/old', { name, confirm: 'Löschen' }));
       } catch (err) {
         $('reset-result').textContent = err.message;
       }
@@ -488,7 +489,7 @@ const settingValue = ({ id, toggle, min }) => {
   return toggle ? input.checked : min === undefined ? input.value.trim() : Number(input.value);
 };
 function settingRow({ id, label, hint, env, min, max, text, empty, options, toggle, fixed, value }) {
-  const row = element('label', '', toggle ? 'switch' : 'setting'), name = element('span', label), input = document.createElement(options ? 'select' : 'input');
+  const row = element('label', '', toggle ? 'switch' : 'setting'), name = element('span', t(label)), input = document.createElement(options ? 'select' : 'input');
   if (options) input.append(...options.map((option) => new Option(MODES[option], option)));
   else if (toggle) Object.assign(input, { type: 'checkbox', checked: value });
   else if (text) Object.assign(input, { type: 'text', maxLength: text, required: !empty, autocomplete: 'off' });
@@ -497,7 +498,7 @@ function settingRow({ id, label, hint, env, min, max, text, empty, options, togg
   else input.value = value ?? '';
   input.name = id;
   input.disabled = Boolean(fixed);
-  if (fixed || hint) name.append(element('small', fixed ? `Steht im Minecraft-Stack unter ${fixed}.` : hint));
+  if (fixed || hint) name.append(element('small', fixed ? t`Steht im Minecraft-Stack unter ${fixed}.` : t(hint)));
   row.append(...(toggle ? [input, name] : [name, input]));
   return row;
 }
@@ -523,7 +524,7 @@ $('settings-form').addEventListener('submit', async (event) => {
   try {
     settings = await api('minecraft/settings', { values });
     renderSettings();
-    $('settings-result').textContent = status.state === 'offline' ? 'Gespeichert. Gilt ab dem nächsten Start.' : 'Gespeichert. Gilt, sobald du den Server neu startest.';
+    $('settings-result').textContent = status.state === 'offline' ? t('Gespeichert. Gilt ab dem nächsten Start.') : t('Gespeichert. Gilt, sobald du den Server neu startest.');
   } catch (err) {
     $('settings-result').textContent = err.message;
   }
@@ -534,9 +535,9 @@ for (const button of document.querySelectorAll('[data-action]')) {
   button.addEventListener('click', async () => {
     const name = button.dataset.action;
     const { title, yes } = ACTIONS[name];
-    const online = status.players.length ? `Gerade online: ${status.players.join(', ')}. Alle werden getrennt. ` : '';
-    const backup = status.backups?.running ? 'Gerade läuft ein Backup, das dabei kaputtgehen kann. ' : '';
-    if (title && !await confirmAction(title, `${online}${backup}Die Welt wird vorher gespeichert.`, yes, status.state === 'online' && status.players.length ? 60 : 0)) return;
+    const online = status.players.length ? t`Gerade online: ${status.players.join(', ')}. Alle werden getrennt. ` : '';
+    const backup = status.backups?.running ? t('Gerade läuft ein Backup, das dabei kaputtgehen kann. ') : '';
+    if (title && !await confirmAction(title, t`${online}${backup}Die Welt wird vorher gespeichert.`, yes, status.state === 'online' && status.players.length ? 60 : 0)) return;
     try {
       await api('minecraft/action', { name, delay: title ? Number($('delay').value) : 0 });
       poll();
@@ -575,7 +576,7 @@ function renderSchedule() {
   if (!changed($('schedule-form'), [enabled, time, next])) return;
   $('schedule-form').enabled.checked = enabled;
   $('schedule-form').time.value = time;
-  $('schedule-result').textContent = enabled ? `Nächster Neustart: ${new Date(next).toLocaleString('de-DE', { timeZone, weekday: 'long', hour: '2-digit', minute: '2-digit' })} Uhr` : 'Ausgeschaltet.';
+  $('schedule-result').textContent = enabled ? t`Nächster Neustart: ${new Date(next).toLocaleString(locale, { timeZone, weekday: 'long', hour: '2-digit', minute: '2-digit' })} Uhr` : t('Ausgeschaltet.');
 }
 
 $('schedule-form').addEventListener('submit', async (event) => {
@@ -614,38 +615,38 @@ function accountRow(list, { name, rights: own }, open) {
   const row = element('details', '', 'fold'), summary = element('summary', name), body = element('div', '');
   row.dataset.name = name;
   row.open = open;
-  summary.append(element('small', `${own.length} von ${list.length} Rechten`));
-  const set = (next) => changeAccount({ name, rights: next }, `Gespeichert für ${name}.`);
+  summary.append(element('small', t`${own.length} von ${list.length} Rechten`));
+  const set = (next) => changeAccount({ name, rights: next }, t`Gespeichert für ${name}.`);
   const rightRow = ({ id, label, hint }) => {
-    const line = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', label);
+    const line = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', t(label));
     Object.assign(input, { type: 'checkbox', checked: own.includes(id) });
     input.setAttribute('role', 'switch');
     input.dataset.id = id;
     input.addEventListener('change', () => set([...body.querySelectorAll('[role=switch]:checked')].map((node) => node.dataset.id)));
-    if (hint) text.append(element('small', hint));
+    if (hint) text.append(element('small', t(hint)));
     line.append(input, text);
     return line;
   };
-  const all = element('button', 'Alles an'), none = element('button', 'Alles aus'), quick = element('div', '', 'actions');
+  const all = element('button', t('Alles an')), none = element('button', t('Alles aus')), quick = element('div', '', 'actions');
   all.addEventListener('click', async () => {
-    if (await confirmAction(`${name} alles erlauben?`, `Dann kann ${name} auch Dateien und die Welt löschen und sich im Spiel Op geben.`, 'Alles erlauben')) set(list.map(({ id }) => id));
+    if (await confirmAction(t`${name} alles erlauben?`, t`Dann kann ${name} auch Dateien und die Welt löschen und sich im Spiel Op geben.`, t('Alles erlauben'))) set(list.map(({ id }) => id));
   });
   none.addEventListener('click', () => set([]));
   quick.append(all, none);
   const form = element('form', '', 'command'), password = document.createElement('input');
-  Object.assign(password, { placeholder: 'Neues Passwort', minLength: 12, required: true, autocomplete: 'off', spellcheck: false });
-  password.setAttribute('aria-label', `Neues Passwort für ${name}`);
-  form.append(password, element('button', 'Ändern'));
+  Object.assign(password, { placeholder: t('Neues Passwort'), minLength: 12, required: true, autocomplete: 'off', spellcheck: false });
+  password.setAttribute('aria-label', t`Neues Passwort für ${name}`);
+  form.append(password, element('button', t('Ändern')));
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (await changeAccount({ name, password: password.value }, `Neues Passwort für ${name} gespeichert. Das Konto muss sich neu anmelden.`)) password.value = '';
+    if (await changeAccount({ name, password: password.value }, t`Neues Passwort für ${name} gespeichert. Das Konto muss sich neu anmelden.`)) password.value = '';
   });
-  const remove = element('button', 'Konto löschen', 'danger'), end = element('div', '', 'actions');
+  const remove = element('button', t('Konto löschen'), 'danger'), end = element('div', '', 'actions');
   remove.addEventListener('click', async () => {
-    if (await confirmAction(`Konto „${name}“ löschen?`, 'Wer damit angemeldet ist, fliegt sofort raus.', 'Löschen')) changeAccount({ remove: name }, `${name} ist gelöscht.`);
+    if (await confirmAction(t`Konto „${name}“ löschen?`, t('Wer damit angemeldet ist, fliegt sofort raus.'), t('Löschen'))) changeAccount({ remove: name }, t`${name} ist gelöscht.`);
   });
   end.append(remove);
-  body.append(quick, ...list.filter(({ danger }) => !danger).map(rightRow), element('h3', 'Vorsicht, damit geht viel kaputt'), ...list.filter(({ danger }) => danger).map(rightRow), form, end);
+  body.append(quick, ...list.filter(({ danger }) => !danger).map(rightRow), element('h3', t('Vorsicht, damit geht viel kaputt')), ...list.filter(({ danger }) => danger).map(rightRow), form, end);
   row.append(summary, body);
   return row;
 }
@@ -664,22 +665,22 @@ $('account-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.target, name = form.elements.name.value.trim();
   fresh = true;
-  if (await changeAccount({ create: true, name, password: form.elements.password.value, rights: ['start', 'stop', 'map'] }, `${name} ist angelegt. Stell oben ein, was das Konto darf.`)) form.reset();
+  if (await changeAccount({ create: true, name, password: form.elements.password.value, rights: ['start', 'stop', 'map'] }, t`${name} ist angelegt. Stell oben ein, was das Konto darf.`)) form.reset();
   fresh = false;
 });
 
-function ruleRow({ id, label, hint, min, max }) {
-  const row = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', label);
+function ruleRow({ id, label: german, hint, min, max }) {
+  const label = t(german), row = element('label', '', 'switch'), input = document.createElement('input'), text = element('span', label);
   input.dataset.rule = id;
   if (min === undefined) {
     input.type = 'checkbox';
     input.setAttribute('role', 'switch');
-    input.addEventListener('change', () => changeWorld({ set: 'rule', value: id, on: input.checked }, `${label}: ${input.checked ? 'an' : 'aus'}.`));
+    input.addEventListener('change', () => changeWorld({ set: 'rule', value: id, on: input.checked }, `${label}: ${input.checked ? t('an') : t('aus')}.`));
   } else {
     Object.assign(input, { type: 'number', min, max, required: true });
     input.addEventListener('change', () => { if (input.reportValidity()) changeWorld({ set: 'rule', value: id, number: Number(input.value) }, `${label}: ${input.value}.`); });
   }
-  if (hint) text.append(element('small', hint));
+  if (hint) text.append(element('small', t(hint)));
   row.append(input, text);
   return row;
 }
@@ -689,17 +690,17 @@ $('rule-search').addEventListener('input', () => {
   for (const row of $('rules').querySelectorAll('.switch')) row.classList.toggle('filtered', !`${row.textContent} ${row.firstChild.dataset.rule}`.toLowerCase().includes(wanted));
 });
 $('reset-rules').addEventListener('click', async () => {
-  if (await confirmAction('Alle Spielregeln zurücksetzen?', 'Jede Regel bekommt wieder den Wert, den eine neue Welt hat. An der Welt selbst ändert sich nichts.', 'Zurücksetzen')) changeWorld({ set: 'reset-rules' }, 'Alle Spielregeln stehen wieder auf Standard.');
+  if (await confirmAction(t('Alle Spielregeln zurücksetzen?'), t('Jede Regel bekommt wieder den Wert, den eine neue Welt hat. An der Welt selbst ändert sich nichts.'), t('Zurücksetzen'))) changeWorld({ set: 'reset-rules' }, t('Alle Spielregeln stehen wieder auf Standard.'));
 });
 
 async function loadCatalog() {
   if ($('rules').childElementCount) return;
   try {
     const { effects, rules } = await api('minecraft/catalog');
-    $('effects').replaceChildren(...effects.map(([id, label]) => new Option(label, id)));
+    $('effects').replaceChildren(...effects.map(([id, label]) => new Option(t(label), id)));
     $('rules').replaceChildren(...rules.map(([group, list]) => {
       const box = element('div', '', 'rule-group');
-      box.append(element('h3', group), ...list.map(ruleRow));
+      box.append(element('h3', t(group)), ...list.map(ruleRow));
       return box;
     }));
     renderWorld();
@@ -720,7 +721,7 @@ function renderWorld() {
   const now = $('world').disabled ? null : world;
   if (now && !status.busy) scene({ ticks: now.time, weather: now.weather, flows: status.players.length > 0 && !now.rules.advance_time });
   const clock = (now?.time ?? 0) + 6000;
-  $('world-time').textContent = now?.time == null ? '' : `Tag ${Math.floor(now.time / 24_000) + 1}, ${Math.floor(clock / 1000) % 24}:${String(Math.floor(clock % 1000 * .06)).padStart(2, '0')} Uhr`;
+  $('world-time').textContent = now?.time == null ? '' : t`Tag ${Math.floor(now.time / 24_000) + 1}, ${Math.floor(clock / 1000) % 24}:${String(Math.floor(clock % 1000 * .06)).padStart(2, '0')} Uhr`;
   for (const button of document.querySelectorAll('[data-set=difficulty]')) button.setAttribute('aria-pressed', now?.difficulty === button.dataset.value);
   for (const input of document.querySelectorAll('[data-rule]')) {
     const value = now?.rules[input.dataset.rule];
@@ -732,7 +733,7 @@ function renderWorld() {
 }
 
 async function changeWorld(change, done) {
-  $('world-result').textContent = 'Einen Moment …';
+  $('world-result').textContent = t('Einen Moment …');
   try {
     world = await api('minecraft/world', change);
     worldAsked = Date.now();
@@ -743,7 +744,7 @@ async function changeWorld(change, done) {
   renderWorld();
 }
 for (const button of document.querySelectorAll('[data-set]')) {
-  button.addEventListener('click', () => changeWorld({ set: button.dataset.set, value: button.dataset.value }, `${button.textContent} ist eingestellt.`));
+  button.addEventListener('click', () => changeWorld({ set: button.dataset.set, value: button.dataset.value }, t`${button.textContent} ist eingestellt.`));
 }
 
 // Karte
@@ -803,19 +804,19 @@ async function changePlaces(change, result) {
 // Formular: einen Spieler, der online ist, an die ausgewählte Stelle bringen
 function bringForm(online, action, result) {
   const form = element('form', ''), row = element('div', '', 'command'), select = document.createElement('select');
-  select.setAttribute('aria-label', 'Welchen Spieler hinbringen');
+  select.setAttribute('aria-label', t('Welchen Spieler hinbringen'));
   select.append(...online.map((name) => new Option(name, name)));
-  row.append(select, element('button', 'Hinbringen', 'primary'));
-  form.append(element('h3', 'Spieler hierher bringen'), row);
+  row.append(select, element('button', t('Hinbringen'), 'primary'));
+  form.append(element('h3', t('Spieler hierher bringen')), row);
   form.hidden = !online.length;
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     result.className = 'result error';
-    result.textContent = 'Einen Moment …';
+    result.textContent = t('Einen Moment …');
     try {
       await api('minecraft/control', { name: select.value, ...action });
       result.className = 'result';
-      result.textContent = `${select.value} ist jetzt dort.`;
+      result.textContent = t`${select.value} ist jetzt dort.`;
       loadMap();
     } catch (err) {
       result.textContent = err.message;
@@ -826,17 +827,17 @@ function bringForm(online, action, result) {
 
 function saveForm(where, result) {
   const form = element('form', ''), name = document.createElement('input'), colors = element('div', '', 'colors');
-  Object.assign(name, { name: 'name', placeholder: 'Name, z. B. Basis', maxLength: 30, required: true, autocomplete: 'off' });
-  name.setAttribute('aria-label', 'Name des Ortes');
+  Object.assign(name, { name: 'name', placeholder: t('Name, z. B. Basis'), maxLength: 30, required: true, autocomplete: 'off' });
+  name.setAttribute('aria-label', t('Name des Ortes'));
   colors.setAttribute('role', 'radiogroup');
-  colors.setAttribute('aria-label', 'Farbe');
+  colors.setAttribute('aria-label', t('Farbe'));
   colors.append(...PLACE_COLORS.map((color, index) => {
     const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'color', value: index, checked: !index });
     input.style.setProperty('--color', color);
-    input.setAttribute('aria-label', `Farbe ${index + 1}`);
+    input.setAttribute('aria-label', t`Farbe ${index + 1}`);
     return input;
   }));
-  form.append(element('h3', 'Als Ort speichern'), name, colors, element('button', 'Ort speichern', 'primary'));
+  form.append(element('h3', t('Als Ort speichern')), name, colors, element('button', t('Ort speichern'), 'primary'));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     changePlaces({ add: { name: name.value, color: Number(new FormData(form).get('color')), ...where } }, result);
@@ -865,7 +866,7 @@ function renderSide() {
   const { spot, place, player } = selection ?? {};
   if (!changed(side, [selection, online, mapData.places])) return;
   map.mark(spot ?? null);
-  const result = element('p', '', 'result error'), actions = element('div', '', 'actions'), back = element('button', 'Zurück');
+  const result = element('p', '', 'result error'), actions = element('div', '', 'actions'), back = element('button', t('Zurück'));
   result.setAttribute('role', 'alert');
   back.addEventListener('click', () => { selection = null; renderSide(); });
   actions.append(back);
@@ -874,23 +875,23 @@ function renderSide() {
   if (spot) {
     side.replaceChildren(element('p', `X ${spot.x}, Z ${spot.z}`, 'title'), ...saving(spot), ...bringing({ action: 'spot', ...spot }), result, actions);
   } else if (place) {
-    const remove = element('button', 'Ort löschen', 'danger');
+    const remove = element('button', t('Ort löschen'), 'danger');
     remove.addEventListener('click', async () => {
-      if (await confirmAction(`„${place.name}“ löschen?`, 'Nur der Eintrag auf der Karte verschwindet, in der Welt ändert sich nichts.', 'Löschen')) changePlaces({ remove: place.id }, result);
+      if (await confirmAction(t`„${place.name}“ löschen?`, t('Nur der Eintrag auf der Karte verschwindet, in der Welt ändert sich nichts.'), t('Löschen'))) changePlaces({ remove: place.id }, result);
     });
     if (can('places')) actions.append(remove);
     side.replaceChildren(element('p', place.name, 'title'), element('p', `${DIMENSIONS[place.dimension]}, X ${place.x}, Y ${place.y}, Z ${place.z}`, 'muted'), ...bringing({ action: 'place', value: place.id }), result, actions);
   } else if (player) {
-    const open = element('button', can('control') ? 'Steuern' : 'Inventar ansehen', 'primary'), title = element('p', '', 'title');
+    const open = element('button', can('control') ? t('Steuern') : t('Inventar ansehen'), 'primary'), title = element('p', '', 'title');
     title.append(faceCanvas(player), player);
     open.addEventListener('click', () => openControl(player));
     if (can('control', 'inventory')) actions.prepend(open);
     side.replaceChildren(title, actions, ...saving({ player }), result);
   } else {
     side.replaceChildren(
-      element('p', 'Orte', 'title'),
-      mapData.places.length ? placeList() : element('p', 'Noch keine Orte gespeichert.', 'muted'),
-      !can('places', 'control') ? '' : element('p', 'Tippe auf die Karte, um einen Ort zu speichern oder jemanden hinzubringen.', 'muted'),
+      element('p', t('Orte'), 'title'),
+      mapData.places.length ? placeList() : element('p', t('Noch keine Orte gespeichert.'), 'muted'),
+      !can('places', 'control') ? '' : element('p', t('Tippe auf die Karte, um einen Ort zu speichern oder jemanden hinzubringen.'), 'muted'),
     );
   }
 }
@@ -909,15 +910,15 @@ function openControl(name) {
     form.hidden = !options.length;
     form.value.replaceChildren(...options);
   };
-  fill('teleport', others.map((player) => new Option(`Zu ${player}`, player)));
+  fill('teleport', others.map((player) => new Option(t`Zu ${player}`, player)));
   fill('place', mapData.places.map((place) => new Option(place.name, place.id)));
-  $('inventory').replaceChildren(element('p', 'Inventar wird geladen …', 'muted'));
+  $('inventory').replaceChildren(element('p', t('Inventar wird geladen …'), 'muted'));
   if (!$('control').open) $('control').showModal();
   loadInventory(name);
 }
 
-const DIMENSIONS = { overworld: 'Oberwelt', the_nether: 'Nether', the_end: 'Ende' };
-const MODES = { survival: 'Überleben', creative: 'Kreativ', adventure: 'Abenteuer', spectator: 'Zuschauer' };
+const DIMENSIONS = { overworld: t('Oberwelt'), the_nether: 'Nether', the_end: t('Ende') };
+const MODES = { survival: t('Überleben'), creative: t('Kreativ'), adventure: t('Abenteuer'), spectator: t('Zuschauer') };
 const ENCHANTMENTS = {
   sharpness: 'Schärfe', smite: 'Bann', bane_of_arthropods: 'Nemesis der Gliederfüßer', knockback: 'Rückstoß', fire_aspect: 'Verbrennung', looting: 'Plünderung', sweeping_edge: 'Schwungkraft', efficiency: 'Effizienz', silk_touch: 'Behutsamkeit',
   fortune: 'Glück', unbreaking: 'Haltbarkeit', mending: 'Reparatur', protection: 'Schutz', fire_protection: 'Feuerschutz', blast_protection: 'Explosionsschutz', projectile_protection: 'Schusssicher', feather_falling: 'Federfall', thorns: 'Dornen',
@@ -926,9 +927,9 @@ const ENCHANTMENTS = {
   binding_curse: 'Fluch der Bindung', vanishing_curse: 'Fluch des Verschwindens', density: 'Dichte', breach: 'Durchbruch', wind_burst: 'Windstoß',
 };
 const describe = ({ id, count, name, damage, enchantments = [] }) => [
-  `${count > 1 ? `${count} × ` : ''}${name ? `„${name}“ (${itemLabel(id)})` : itemLabel(id)}`,
-  ...enchantments.map(([key, level]) => `${ENCHANTMENTS[key] ?? key} ${level}`),
-  ...(damage ? [`${damage} Mal benutzt`] : []),
+  `${count > 1 ? `${count} × ` : ''}${name ? t`„${name}“ (${itemLabel(id)})` : itemLabel(id)}`,
+  ...enchantments.map(([key, level]) => `${(!english && ENCHANTMENTS[key]) || englishItem(key)} ${level}`),
+  ...(damage ? [t`${damage} Mal benutzt`] : []),
 ].join(', ');
 
 async function loadInventory(name) {
@@ -941,7 +942,7 @@ async function loadInventory(name) {
     return;
   }
   if (controlled !== name) return;
-  const detail = element('p', 'Tippe auf ein Item, um mehr zu sehen.', 'muted item-detail');
+  const detail = element('p', t('Tippe auf ein Item, um mehr zu sehen.'), 'muted item-detail');
   detail.setAttribute('role', 'status');
   const slot = (item, label, active) => {
     if (!item) return element('div', '', active ? 'slot active' : 'slot');
@@ -955,27 +956,27 @@ async function loadInventory(name) {
   };
   const grid = (from, to, source) => {
     const node = element('div', '', 'slots');
-    for (let i = from; i <= to; i++) node.append(slot(source[i], `Platz ${i + 1}`, source === data.inventory && i === data.selected));
+    for (let i = from; i <= to; i++) node.append(slot(source[i], t`Platz ${i + 1}`, source === data.inventory && i === data.selected));
     return node;
   };
   const meter = (value, kind, label) => {
     const node = element('div', '', `meter ${kind}`);
     node.setAttribute('role', 'img');
-    node.setAttribute('aria-label', `${label}: ${(Math.ceil(value) / 2).toLocaleString('de-DE')} von 10`);
+    node.setAttribute('aria-label', t`${label}: ${(Math.ceil(value) / 2).toLocaleString(locale)} von 10`);
     for (let i = 0; i < 10; i++) node.append(element('i', '', value >= i * 2 + 2 ? 'full' : value > i * 2 ? 'half' : ''));
     return node;
   };
   const [x, y, z] = data.position;
-  const place = element('button', 'Auf der Karte zeigen');
+  const place = element('button', t('Auf der Karte zeigen'));
   place.addEventListener('click', () => { $('control').close(); showOnMap({ dimension: data.dimension, x, z }); });
   const gear = element('div', '', 'slots gear');
-  gear.append(...[['head', 'Kopf'], ['chest', 'Brust'], ['legs', 'Beine'], ['feet', 'Füße'], ['offhand', 'Zweite Hand']].map(([key, label]) => slot(data.equipment[key], label)));
+  gear.append(...[['head', t('Kopf')], ['chest', t('Brust')], ['legs', t('Beine')], ['feet', t('Füße')], ['offhand', t('Zweite Hand')]].map(([key, label]) => slot(data.equipment[key], label)));
   const meters = element('div', '', 'meters');
-  meters.append(meter(data.health, 'hearts', 'Leben'), meter(data.food, 'hunger', 'Hunger'));
-  const facts = element('p', `${data.online ? '' : 'Zuletzt: '}${DIMENSIONS[data.dimension] ?? data.dimension}, X ${x}, Y ${y}, Z ${z} · Level ${data.level}${MODES[data.gamemode] ? ` · ${MODES[data.gamemode]}` : ''}`);
+  meters.append(meter(data.health, 'hearts', t('Leben')), meter(data.food, 'hunger', 'Hunger'));
+  const facts = element('p', `${data.online ? '' : t('Zuletzt: ')}${DIMENSIONS[data.dimension] ?? data.dimension}, X ${x}, Y ${y}, Z ${z} · Level ${data.level}${MODES[data.gamemode] ? ` · ${MODES[data.gamemode]}` : ''}`);
   const ender = element('details', '', 'fold'), chest = element('div', '');
   chest.append(grid(0, 26, data.ender));
-  ender.append(element('summary', 'Endertruhe'), chest);
+  ender.append(element('summary', t('Endertruhe')), chest);
   box.replaceChildren(meters, facts, gear, grid(9, 35, data.inventory), grid(0, 8, data.inventory), detail, ender, place);
 }
 
@@ -1002,7 +1003,7 @@ function findItems() {
     button.addEventListener('click', () => pickItem(id));
     return button;
   }));
-  if (!found.length) $('items').append(element('p', 'Nichts gefunden. Deutsche und englische Namen gehen beide.', 'muted'));
+  if (!found.length) $('items').append(element('p', t('Nichts gefunden. Deutsche und englische Namen gehen beide.'), 'muted'));
   $('items').scrollTop = 0;
   pickItem(wanted && found.length ? found[0] : item);
 }
@@ -1020,7 +1021,7 @@ $('control-close').addEventListener('click', () => $('control').close());
 async function control(options, done) {
   const result = $('control-result');
   result.className = 'result';
-  result.textContent = 'Einen Moment …';
+  result.textContent = t('Einen Moment …');
   try {
     await api('minecraft/control', { name: controlled, ...options });
     result.textContent = done;
@@ -1031,25 +1032,25 @@ async function control(options, done) {
   }
 }
 for (const button of document.querySelectorAll('button[data-control]')) {
-  button.addEventListener('click', () => control({ action: button.dataset.control, value: button.dataset.value }, `${button.textContent}: erledigt.`));
+  button.addEventListener('click', () => control({ action: button.dataset.control, value: button.dataset.value }, t`${button.textContent}: erledigt.`));
 }
 for (const form of document.querySelectorAll('form[data-control]')) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const { count, duration, value } = form, give = form.dataset.control === 'give';
     const label = give ? itemLabel(item) : value.selectedOptions[0].textContent;
-    control({ action: form.dataset.control, value: give ? item : value.value, count: count && Number(count.value), duration: duration?.value }, `${count ? `${count.value} × ` : ''}${label}: erledigt.`);
+    control({ action: form.dataset.control, value: give ? item : value.value, count: count && Number(count.value), duration: duration?.value }, t`${count ? `${count.value} × ` : ''}${label}: erledigt.`);
   });
 }
 
 // Bestenliste
 const RANKINGS = {
-  time: { label: 'Spielzeit', text: (v) => v < 3600 ? `${Math.round(v / 60)} Min` : `${Math.round(v / 3600).toLocaleString('de-DE')} Std` },
-  kills: { label: 'Monster', text: (v) => v.toLocaleString('de-DE') },
-  diamonds: { label: 'Diamanten', text: (v) => v.toLocaleString('de-DE') },
-  distance: { label: 'Gelaufen', text: (v) => v < 1000 ? `${Math.round(v)} m` : `${(v / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} km` },
-  blocks: { label: 'Abgebaut', text: (v) => v.toLocaleString('de-DE') },
-  deaths: { label: 'Tode', text: (v) => v.toLocaleString('de-DE') },
+  time: { label: t('Spielzeit'), text: (v) => v < 3600 ? t`${Math.round(v / 60)} Min` : t`${Math.round(v / 3600).toLocaleString(locale)} Std` },
+  kills: { label: t('Monster'), text: (v) => v.toLocaleString(locale) },
+  diamonds: { label: t('Diamanten'), text: (v) => v.toLocaleString(locale) },
+  distance: { label: t('Gelaufen'), text: (v) => v < 1000 ? `${Math.round(v)} m` : `${(v / 1000).toLocaleString(locale, { maximumFractionDigits: 1 })} km` },
+  blocks: { label: t('Abgebaut'), text: (v) => v.toLocaleString(locale) },
+  deaths: { label: t('Tode'), text: (v) => v.toLocaleString(locale) },
 };
 let ranking = [], rankingKind = 'time', rankingAsked = 0;
 for (const [kind, { label }] of Object.entries(RANKINGS)) {
@@ -1077,12 +1078,12 @@ function renderRanking() {
   const { text } = RANKINGS[rankingKind], box = $('ranking');
   const sorted = ranking.toSorted((a, b) => b[rankingKind] - a[rankingKind] || a.name.localeCompare(b.name));
   if (!changed(box, [rankingKind, sorted])) return;
-  if (!sorted.length) return box.replaceChildren(element('p', 'Sobald jemand gespielt hat, steht hier das Treppchen.', 'empty'));
+  if (!sorted.length) return box.replaceChildren(element('p', t('Sobald jemand gespielt hat, steht hier das Treppchen.'), 'empty'));
   const names = element('div', '', 'podium-names');
   // Reihenfolge wie auf dem Treppchen
   for (const place of [1, 0, 2]) {
     const entry = sorted[place], cell = element('p', '');
-    if (entry) cell.append(element('span', `${place + 1}. Platz`, 'sr'), element('b', entry.name), element('span', text(entry[rankingKind])));
+    if (entry) cell.append(element('span', t`${place + 1}. Platz`, 'sr'), element('b', entry.name), element('span', text(entry[rankingKind])));
     names.append(cell);
   }
   const rest = element('ol', ''), best = sorted[0][rankingKind] || 1;
@@ -1097,7 +1098,7 @@ function renderRanking() {
 }
 
 // Events
-const EVENTS = { treasure: 'Schatzsuche läuft', race: 'Wettrennen läuft' };
+const EVENTS = { treasure: t('Schatzsuche läuft'), race: t('Wettrennen läuft') };
 const raceGoal = $('race-goal').querySelector('select');
 async function sendEvent(name) {
   $('event-result').textContent = '';
@@ -1118,7 +1119,7 @@ $('event-cancel').addEventListener('click', () => sendEvent('cancel'));
 function renderEvents() {
   const { event, players, state } = status, possible = state === 'online' && players.length > 0 && !event;
   for (const button of document.querySelectorAll('[data-event]')) button.disabled = !possible || (button.dataset.event === 'race' && !mapData.places.length);
-  const text = event ? `${EVENTS[event.name]}, noch ${Math.ceil(event.left / 60_000)} Min` : state === 'online' && !players.length ? 'Geht, sobald jemand online ist.' : '';
+  const text = event ? t`${EVENTS[event.name]}, noch ${Math.ceil(event.left / 60_000)} Min` : state === 'online' && !players.length ? t('Geht, sobald jemand online ist.') : '';
   if ($('event-state').textContent !== text) $('event-state').textContent = text;
   $('event-cancel').hidden = !event;
 }
@@ -1126,7 +1127,7 @@ function renderEvents() {
 function renderRaceGoals() {
   if (!changed(raceGoal, mapData.places)) return;
   const before = raceGoal.value;
-  raceGoal.replaceChildren(...(mapData.places.length ? mapData.places.map((place) => new Option(place.name, place.id)) : [new Option('Speichere zuerst einen Ort auf der Karte', '')]));
+  raceGoal.replaceChildren(...(mapData.places.length ? mapData.places.map((place) => new Option(place.name, place.id)) : [new Option(t('Speichere zuerst einen Ort auf der Karte'), '')]));
   if (mapData.places.some((place) => place.id === before)) raceGoal.value = before;
   renderEvents();
 }
@@ -1134,8 +1135,8 @@ function renderRaceGoals() {
 function renderTick() {
   const { tickMs } = status;
   // Ab 50 ms je Tick schafft der Server seine 20 Ticks pro Sekunde nicht mehr.
-  const [load, word] = tickMs < 35 ? ['good', 'flüssig'] : tickMs < 50 ? ['warn', 'knapp'] : ['bad', 'ruckelt'];
-  const text = tickMs === null ? '' : `Spieltempo: ${word} (${tickMs.toLocaleString('de-DE')} von 50 ms je Tick)`;
+  const [load, word] = tickMs < 35 ? ['good', t('flüssig')] : tickMs < 50 ? ['warn', t('knapp')] : ['bad', t('ruckelt')];
+  const text = tickMs === null ? '' : t`Spieltempo: ${word} (${tickMs.toLocaleString(locale)} von 50 ms je Tick)`;
   if ($('tick').textContent !== text) $('tick').textContent = text;
   $('tick').dataset.load = load;
 }
@@ -1149,13 +1150,13 @@ function renderLogFile() {
   const found = logLines.filter((line) => line.toLowerCase().includes(wanted));
   box.replaceChildren(...found.slice(-MAX_FOUND_LINES).map((line) => logLine(line)));
   box.scrollTop = box.scrollHeight;
-  const count = `${found.length.toLocaleString('de-DE')} ${wanted ? 'Treffer' : 'Zeilen'}`;
-  $('log-result').textContent = found.length > MAX_FOUND_LINES ? `${count}, hier stehen die letzten ${MAX_FOUND_LINES.toLocaleString('de-DE')}.` : `${count}.`;
+  const count = `${found.length.toLocaleString(locale)} ${wanted ? t('Treffer') : t('Zeilen')}`;
+  $('log-result').textContent = found.length > MAX_FOUND_LINES ? t`${count}, hier stehen die letzten ${MAX_FOUND_LINES.toLocaleString(locale)}.` : `${count}.`;
 }
 async function loadLogFile() {
   const file = $('log-file').value;
   if (!file) return;
-  $('log-result').textContent = 'Einen Moment …';
+  $('log-result').textContent = t('Einen Moment …');
   $('log-download').href = `/api/${logPath()}`;
   $('log-download').download = file.replace(/\.gz$/, '');
   $('log-download').hidden = false;
@@ -1174,9 +1175,9 @@ async function loadLogFile() {
 async function loadLogFiles() {
   try {
     const before = $('log-file').value, list = await api('minecraft/logfiles');
-    $('log-file').replaceChildren(...list.map(({ name, size, time }) => new Option(`${name} (${new Date(time).toLocaleDateString('de-DE')}, ${Math.ceil(size / 1024).toLocaleString('de-DE')} KB)`, name)));
+    $('log-file').replaceChildren(...list.map(({ name, size, time }) => new Option(`${name} (${new Date(time).toLocaleDateString(locale)}, ${Math.ceil(size / 1024).toLocaleString(locale)} KB)`, name)));
     if (list.some(({ name }) => name === before)) $('log-file').value = before;
-    if (!list.length) $('log-result').textContent = 'Noch keine Logs da.';
+    if (!list.length) $('log-result').textContent = t('Noch keine Logs da.');
     loadLogFile();
   } catch (err) {
     $('log-result').textContent = err.message;
@@ -1193,7 +1194,7 @@ const parent = (path) => path.split('/').slice(0, -1).join('/');
 const fileUrl = (path, time) => `minecraft/file?path=${encodeURIComponent(path)}${time === undefined ? '' : `&time=${time}`}`;
 // Das Textfeld macht aus jedem Zeilenende ein \n.
 const unsaved = () => Boolean(entry?.editable) && editor.value !== entry.text.replace(/\r\n?/g, '\n');
-const leaveFile = async () => !unsaved() || confirmAction('Änderungen verwerfen?', 'Du hast diese Datei geändert, aber noch nicht gespeichert.', 'Verwerfen');
+const leaveFile = async () => !unsaved() || confirmAction(t('Änderungen verwerfen?'), t('Du hast diese Datei geändert, aber noch nicht gespeichert.'), t('Verwerfen'));
 addEventListener('beforeunload', (event) => { if (unsaved()) event.preventDefault(); });
 
 async function openPath(path, done = '') {
@@ -1214,8 +1215,8 @@ function renderEntry() {
     button.addEventListener('click', async () => { if (await leaveFile()) openPath(path); });
     return button;
   }));
-  if (entries) $('files-free').textContent = `${gigabytes(free)} GB frei`;
-  $('files-note').textContent = [locked, note].filter(Boolean).join(' ');
+  if (entries) $('files-free').textContent = t`${gigabytes(free)} GB frei`;
+  $('files-note').textContent = [locked, note].filter(Boolean).map(t).join(' ');
   $('folder').hidden = !entries;
   $('folder-tools').hidden = Boolean(locked);
   $('world-upload').hidden = Boolean(here);
@@ -1228,18 +1229,18 @@ function renderEntry() {
     $('entries').replaceChildren(...entries.map((item) => {
       const { name, folder, size, time, locked: fixed } = item;
       const row = element('li', ''), button = element('button', '');
-      button.append(iconCanvas(folder ? 'files' : 'logs'), element('b', name), element('small', folder ? 'Ordner' : `${size < 1024 ? `${size} Byte` : size < 2 ** 20 ? `${Math.ceil(size / 1024)} KB` : megabytes(size)}, ${new Date(time).toLocaleDateString('de-DE')}`));
+      button.append(iconCanvas(folder ? 'files' : 'logs'), element('b', name), element('small', folder ? t('Ordner') : `${size < 1024 ? t`${size} Byte` : size < 2 ** 20 ? `${Math.ceil(size / 1024)} KB` : megabytes(size)}, ${new Date(time).toLocaleDateString(locale)}`));
       button.addEventListener('click', () => openPath(inside(here, name)));
       row.append(button);
       if (!fixed || (!here && (name === 'world' || name.startsWith('vorher-')))) {
-        const remove = element('button', 'Löschen', 'danger');
-        remove.setAttribute('aria-label', `„${name}“ löschen`);
+        const remove = element('button', t('Löschen'), 'danger');
+        remove.setAttribute('aria-label', t`„${name}“ löschen`);
         remove.addEventListener('click', () => removeEntry(item));
         row.append(remove);
       }
       return row;
     }));
-    if (!entries.length) $('entries').append(element('li', 'Dieser Ordner ist leer.', 'empty'));
+    if (!entries.length) $('entries').append(element('li', t('Dieser Ordner ist leer.'), 'empty'));
     return;
   }
   editor.hidden = text === null;
@@ -1259,7 +1260,7 @@ $('editor').addEventListener('submit', async (event) => {
     const text = entry.text.includes('\r\n') ? editor.value.replaceAll('\n', '\r\n') : editor.value;
     await sendFile(here, entry.time, text);
     const scroll = editor.scrollTop;
-    await openPath(here, 'Gespeichert. Die Fassung davor liegt daneben mit der Endung „.vorher“. Der Server übernimmt die meisten Änderungen erst nach einem Neustart.');
+    await openPath(here, t('Gespeichert. Die Fassung davor liegt daneben mit der Endung „.vorher“. Der Server übernimmt die meisten Änderungen erst nach einem Neustart.'));
     editor.scrollTop = scroll;
   } catch (err) {
     $('files-result').textContent = err.message;
@@ -1274,8 +1275,8 @@ $('upload-file').addEventListener('change', async () => {
   let sent = 0;
   for (const file of files) {
     const old = known.find(({ name }) => name === file.name);
-    if (old && !await confirmAction(`„${file.name}“ ersetzen?`, 'Die Datei gibt es hier schon. Die alte bleibt daneben mit der Endung „.vorher“.', 'Ersetzen')) continue;
-    $('files-result').textContent = `${file.name} wird hochgeladen …`;
+    if (old && !await confirmAction(t`„${file.name}“ ersetzen?`, t('Die Datei gibt es hier schon. Die alte bleibt daneben mit der Endung „.vorher“.'), t('Ersetzen'))) continue;
+    $('files-result').textContent = t`${file.name} wird hochgeladen …`;
     try {
       await sendFile(inside(folder, file.name), old?.time, file);
       sent++;
@@ -1284,7 +1285,7 @@ $('upload-file').addEventListener('change', async () => {
     }
   }
   $('upload').disabled = false;
-  const result = [...(sent ? [`${sent} ${sent === 1 ? 'Datei' : 'Dateien'} hochgeladen.`] : []), ...failed].join(' ');
+  const result = [...(sent ? [t`${sent} ${sent === 1 ? t('Datei') : t('Dateien')} hochgeladen.`] : []), ...failed].join(' ');
   if (here === folder && entry.entries) openPath(folder, result);
   else $('files-result').textContent = result;
 });
@@ -1295,10 +1296,10 @@ $('world-folder').addEventListener('change', async () => {
   const say = (text) => { $('files-result').textContent = text; }, all = [...$('world-folder').files];
   $('world-folder').value = '';
   const levels = all.filter(({ name }) => name === 'level.dat');
-  if (levels.length !== 1) return say(levels.length ? 'In diesem Ordner sind mehrere Welten. Wähle den Ordner von nur einer.' : 'Das ist kein Welt-Ordner, die Datei „level.dat“ fehlt. Eine ZIP-Datei musst du vorher entpacken.');
+  if (levels.length !== 1) return say(levels.length ? t('In diesem Ordner sind mehrere Welten. Wähle den Ordner von nur einer.') : t('Das ist kein Welt-Ordner, die Datei „level.dat“ fehlt. Eine ZIP-Datei musst du vorher entpacken.'));
   const root = levels[0].webkitRelativePath.slice(0, -'level.dat'.length);
   const files = all.filter((file) => file.webkitRelativePath.startsWith(root) && file.name !== 'session.lock').map((file) => [`${UPLOAD}/world/${file.webkitRelativePath.slice(root.length)}`, file]);
-  if (!await confirmAction('Welt ersetzen?', 'Die jetzige Welt wird durch deine ersetzt. Vorher wird ein Backup gemacht, und die alte Welt bleibt unter „Zurücksetzen“ liegen. Der Server geht kurz aus. Lass diese Seite offen, bis alles hochgeladen ist.', 'Ersetzen', undefined, 'Ersetzen')) return;
+  if (!await confirmAction(t('Welt ersetzen?'), t('Die jetzige Welt wird durch deine ersetzt. Vorher wird ein Backup gemacht, und die alte Welt bleibt unter „Zurücksetzen“ liegen. Der Server geht kurz aus. Lass diese Seite offen, bis alles hochgeladen ist.'), t('Ersetzen'), undefined, t('Ersetzen'))) return;
   $('world-upload').disabled = true;
   const clear = async () => { if ((await api('minecraft/files', { path: '' })).entries.some(({ name }) => name === UPLOAD)) await api('minecraft/remove', { path: UPLOAD }); };
   try {
@@ -1306,15 +1307,15 @@ $('world-folder').addEventListener('change', async () => {
     const folders = new Set(files.flatMap(([path]) => path.split('/').slice(0, -1).map((_, index, names) => names.slice(0, index + 1).join('/'))));
     for (const path of folders) await api('minecraft/folder', { path });
     for (const [index, [path, file]] of files.entries()) {
-      say(`Welt wird hochgeladen: ${index + 1} von ${files.length} Dateien …`);
+      say(t`Welt wird hochgeladen: ${index + 1} von ${files.length} Dateien …`);
       await sendFile(path, undefined, file).catch((err) => { throw new Error(`${file.name}: ${err.message}`); });
     }
     await api('minecraft/reset', { kind: 'upload', confirm: 'Ersetzen' });
-    say('Hochgeladen. Die Welt wird jetzt getauscht, oben siehst du den Stand.');
+    say(t('Hochgeladen. Die Welt wird jetzt getauscht, oben siehst du den Stand.'));
     poll();
   } catch (err) {
     await clear().catch(() => {});
-    say(`Die Welt wurde nicht ersetzt. ${err.message}`);
+    say(t`Die Welt wurde nicht ersetzt. ${err.message}`);
   }
   $('world-upload').disabled = false;
 });
@@ -1330,42 +1331,42 @@ $('folder-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.target, name = form.elements.name.value.trim();
   form.reset();
-  changeEntry('folder', { path: inside(here, name) }, here, `Ordner „${name}“ angelegt.`);
+  changeEntry('folder', { path: inside(here, name) }, here, t`Ordner „${name}“ angelegt.`);
 });
 $('rename-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const name = event.target.elements.name.value.trim();
-  if (await leaveFile()) changeEntry('rename', { path: here, name }, inside(parent(here), name), 'Umbenannt.');
+  if (await leaveFile()) changeEntry('rename', { path: here, name }, inside(parent(here), name), t('Umbenannt.'));
 });
 // Die Welt und die alten Kopien räumt das Panel selbst weg, alles andere geht direkt.
 async function removeEntry({ name, folder }) {
   const path = inside(here, name);
   if (path === 'world') {
     const off = status.state === 'offline';
-    if (await reset('Welt löschen?', `Die ganze Welt mit allen Bauten und Inventaren kommt weg. Eine Kopie bleibt unter „Backups“ bei „Alte Welten“. ${off ? 'Der Server bleibt aus.' : 'Danach startet der Server mit einer neuen Welt.'}`, off ? 'Löschen' : 'Neue Welt', { kind: 'world', remove: off })) $('files-result').textContent = 'Die Welt wird gesichert und dann gelöscht. Oben siehst du den Stand.';
+    if (await reset(t('Welt löschen?'), t`Die ganze Welt mit allen Bauten und Inventaren kommt weg. Eine Kopie bleibt unter „Backups“ bei „Alte Welten“. ${off ? t('Der Server bleibt aus.') : t('Danach startet der Server mit einer neuen Welt.')}`, off ? 'Löschen' : 'Neue Welt', { kind: 'world', remove: off })) $('files-result').textContent = t('Die Welt wird gesichert und dann gelöscht. Oben siehst du den Stand.');
     return;
   }
   const old = !here && name.startsWith('vorher-');
-  if (!await confirmAction(`„${name}“ löschen?`, old ? 'Diese alte Kopie der Welt wird endgültig gelöscht. Die jetzige Welt und die Backups bleiben.' : `${folder ? 'Der Ordner und alles darin sind' : 'Die Datei ist'} dann weg. Zurück kommt das nur aus einem Backup.`, 'Löschen')) return;
-  await changeEntry(...(old ? ['old', { name, confirm: 'Löschen' }] : ['remove', { path }]), here, `„${name}“ ist gelöscht.`);
+  if (!await confirmAction(t`„${name}“ löschen?`, old ? t('Diese alte Kopie der Welt wird endgültig gelöscht. Die jetzige Welt und die Backups bleiben.') : t`${folder ? t('Der Ordner und alles darin sind') : t('Die Datei ist')} dann weg. Zurück kommt das nur aus einem Backup.`, t('Löschen'))) return;
+  await changeEntry(...(old ? ['old', { name, confirm: 'Löschen' }] : ['remove', { path }]), here, t`„${name}“ ist gelöscht.`);
   if (old) loadResets();
 }
 const removable = ({ name, locked }) => !locked && inside(here, name) !== 'world';
 $('remove-all').addEventListener('click', async () => {
   const folder = here, names = entry.entries.filter(removable).map(({ name }) => name), failed = [];
-  const warning = folder ? '' : ' Darunter sind auch die Einstellungen, die Whitelist und die Ops. Die Welt, alte Kopien und Programmdateien bleiben.';
-  if (!await confirmAction('Alles hier löschen?', `Weg ist dann: ${names.join(', ')}.${warning} Zurück kommt das nur aus einem Backup.`, 'Alles löschen', undefined, 'Löschen')) return;
+  const warning = folder ? '' : t(' Darunter sind auch die Einstellungen, die Whitelist und die Ops. Die Welt, alte Kopien und Programmdateien bleiben.');
+  if (!await confirmAction(t('Alles hier löschen?'), t`Weg ist dann: ${names.join(', ')}.${warning} Zurück kommt das nur aus einem Backup.`, t('Alles löschen'), undefined, t('Löschen'))) return;
   $('remove-all').disabled = true;
   for (const name of names) await api('minecraft/remove', { path: inside(folder, name) }).catch((err) => failed.push(`${name}: ${err.message}`));
   $('remove-all').disabled = false;
-  openPath(folder, [`${names.length - failed.length} von ${names.length} gelöscht.`, ...failed].join(' '));
+  openPath(folder, [t`${names.length - failed.length} von ${names.length} gelöscht.`, ...failed].join(' '));
 });
 
 function addChat(event) {
   const chat = $('chat');
   const atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
   const row = element('p', '', event.kind), text = element('span', '');
-  text.append(element('b', event.name), ` ${event.text}`);
+  text.append(element('b', event.name), ` ${['say', 'server', 'death'].includes(event.kind) ? event.text : t(event.text)}`);
   row.append(event.kind === 'server' ? element('i', '') : faceCanvas(event.name), text, element('time', event.time.slice(0, 5)));
   chat.append(row);
   if (chat.childElementCount > MAX_CHAT) chat.firstChild.remove();
@@ -1508,7 +1509,7 @@ while (!session) {
   try {
     session = await api('session');
   } catch {
-    scene({ word: 'UNKLAR', light: .2 });
+    scene({ word: t('UNKLAR'), light: .2 });
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
 }

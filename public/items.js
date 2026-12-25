@@ -1,5 +1,6 @@
 // Alle Items aus Minecraft 26.4: Namen auf Deutsch und selbst gezeichnete Symbole. Läuft im Browser und, für die Liste, auf dem Server.
 import { blockColor, DYES, woodColor } from './blocks.js';
+import { english } from './i18n.js';
 
 // Die Auswahl, die ohne Suche erscheint
 export const ITEMS = {
@@ -260,14 +261,14 @@ const MOBS = {
   ravager: 'Verwüster', salmon: 'Lachs', sheep: 'Schaf', silverfish: 'Silberfischchen', skeleton: 'Skelett', skeleton_horse: 'Skelettpferd', slime: 'Schleim', snow_golem: 'Schneegolem', spider: 'Spinne', squid: 'Tintenfisch', glow_squid: 'Leuchttintenfisch', strider: 'Schreiter',
   tropical_fish: 'Tropenfisch', turtle: 'Schildkröte', vex: 'Plagegeist', villager: 'Dorfbewohner', vindicator: 'Diener', wandering_trader: 'Fahrender Händler', witch: 'Hexe', wither_skeleton: 'Witherskelett', wolf: 'Wolf', zombie_villager: 'Zombiedorfbewohner', zombie_horse: 'Zombiepferd', allay: 'Hilfsgeist',
 };
-const english = (id) => id.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
+export const englishItem = (id) => id.split('_').map((word, i) => (word === 'tnt' ? 'TNT' : i && /^(of|and|the|on|a)$/.test(word) ? word : word[0].toUpperCase() + word.slice(1))).join(' ');
 const starting = (id, list) => Object.keys(list).filter((name) => id.startsWith(`${name}_`)).sort((a, b) => b.length - a.length)[0];
 
 // Was nicht übersetzt ist, behält seinen englischen Namen.
 function german(id) {
   if (ITEM_LABELS[id] ?? WORDS[id]) return ITEM_LABELS[id] ?? WORDS[id];
   const [, mob] = id.match(/^(.+)_spawn_egg$/) ?? [];
-  if (mob) return `Spawn-Ei: ${MOBS[mob] ?? english(mob)}`;
+  if (mob) return `Spawn-Ei: ${MOBS[mob] ?? englishItem(mob)}`;
   const color = starting(id, COLORS), wood = starting(id, WOODS), metal = starting(id, METALS), state = starting(id, STATES);
   if (wood && WOOD_PARTS[id.slice(wood.length + 1)]) return WOODS[wood] + WOOD_PARTS[id.slice(wood.length + 1)];
   if (metal && GEAR[id.slice(metal.length + 1)]) return METALS[metal] + GEAR[id.slice(metal.length + 1)];
@@ -284,7 +285,7 @@ function german(id) {
   if (ore) return `${german(ore)} (Tiefenschiefer)`;
   return null;
 }
-export const itemLabel = (id) => german(id) ?? english(id);
+export const itemLabel = (id) => (!english && german(id)) || englishItem(id);
 
 // 8 × 8 Pixel: a = Farbe, b = dunkler, c = heller, h = Griff
 const ART = {

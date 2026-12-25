@@ -17,6 +17,7 @@ const assets = {
   '/app.js': asset('app.js', 'text/javascript; charset=utf-8'),
   '/blocks.js': asset('blocks.js', 'text/javascript; charset=utf-8'),
   '/chat.js': asset('chat.js', 'text/javascript; charset=utf-8'),
+  '/i18n.js': asset('i18n.js', 'text/javascript; charset=utf-8'),
   '/items.js': asset('items.js', 'text/javascript; charset=utf-8'),
   '/map.js': asset('map.js', 'text/javascript; charset=utf-8'),
   '/scene.js': asset('scene.js', 'text/javascript; charset=utf-8'),
